@@ -1,9 +1,29 @@
 import 'package:flutter_local_notifications/flutter_local_notifications.dart';
 import 'package:timezone/timezone.dart' as tz;
 import 'package:timezone/data/latest.dart' as tzdata;
+import 'dart:convert';
+import 'package:flutter/widgets.dart';
 
 /// Sprint 0: Yalnızca anlık, test amaçlı yerel bildirim.
 /// Planlı hatırlatma ve FCM bu sürümde yoktur.
+
+@pragma('vm:entry-point')
+void notificationTapBackground(NotificationResponse response) async {
+  if (response.actionId != 'snooze_10') return;
+
+  WidgetsFlutterBinding.ensureInitialized();
+
+  final payload = response.payload;
+  if (payload == null) return;
+
+  final data = jsonDecode(payload) as Map<String, dynamic>;
+
+  await NotificationService.instance.snoozeMedication(
+    id: data['id'] as int,
+    medicationName: data['medicationName'] as String,
+  );
+}
+
 class NotificationService {
   NotificationService._();
   static final NotificationService instance = NotificationService._();
@@ -20,6 +40,8 @@ class NotificationService {
         android: AndroidInitializationSettings('@mipmap/ic_launcher'),
         iOS: DarwinInitializationSettings(),
       ),
+ onDidReceiveNotificationResponse: notificationTapBackground,
+  onDidReceiveBackgroundNotificationResponse: notificationTapBackground,
     );
     _initialized = true;
   }
@@ -113,25 +135,94 @@ class NotificationService {
       body: 'DEMO hatırlatma: $medicationName için belirlediğiniz saat geldi.',
       scheduledDate: scheduledDate,
       notificationDetails: const NotificationDetails(
-        android: AndroidNotificationDetails(
-          'ilac_kanali',
-          'İlaç Hatırlatmaları',
-          channelDescription: 'Günlük ilaç bildirimleri',
-          importance: Importance.max,
-          priority: Priority.high,
-        ),
+        
+android: AndroidNotificationDetails(
+  'ilac_kanali',
+  'İlaç Hatırlatmaları',
+  channelDescription: 'Günlük ilaç bildirimleri',
+  importance: Importance.max,
+  priority: Priority.high,
+  actions: [
+    AndroidNotificationAction(
+      'snooze_10',
+      '10 dakika ertele',
+      showsUserInterface: false,
+      cancelNotification: true,
+    ),
+  ],
+),
+
       ),
       androidScheduleMode: exact
           ? AndroidScheduleMode.exactAllowWhileIdle
           : AndroidScheduleMode.inexactAllowWhileIdle,
       matchDateTimeComponents: DateTimeComponents.time,
+payload: jsonEncode({
+  'id': id,
+  'medicationName': medicationName,
+}),
     );
 
     return true;
   }
 
+Future<void> snoozeMedication({
+  required int id,
+  required String medicationName,
+}) async {
+  await _prepare();
+
+  final android = _plugin
+      .resolvePlatformSpecificImplementation<
+          AndroidFlutterLocalNotificationsPlugin>();
+
+  if (android == null) return;
+
+  final exact =
+      await android.canScheduleExactNotifications() ?? false;
+
+  final scheduledDate = tz.TZDateTime.now(tz.local)
+      .add(const Duration(minutes: 10));
+
+  await _plugin.zonedSchedule(
+    id: id + 10000,
+    title: 'Ertelenen ilaç hatırlatması',
+    body: 'DEMO: $medicationName için hatırlatma zamanı.',
+    scheduledDate: scheduledDate,
+    notificationDetails: const NotificationDetails(
+      android: AndroidNotificationDetails(
+        'ilac_kanali',
+        'İlaç Hatırlatmaları',
+        channelDescription: 'Günlük ilaç bildirimleri',
+        importance: Importance.max,
+        priority: Priority.high,
+        actions: [
+          AndroidNotificationAction(
+            'snooze_10',
+            '10 dakika ertele',
+            showsUserInterface: false,
+            cancelNotification: true,
+          ),
+        ],
+      ),
+    ),
+    androidScheduleMode: exact
+        ? AndroidScheduleMode.exactAllowWhileIdle
+        : AndroidScheduleMode.inexactAllowWhileIdle,
+    payload: jsonEncode({
+      'id': id,
+      'medicationName': medicationName,
+    }),
+  );
+}
+
   Future<void> cancelMedication(int id) async {
-    await _prepare();
-    await _plugin.cancel(id: id);
-  }
+  await _prepare();
+
+  // Günlük bildirimi iptal et.
+  await _plugin.cancel(id: id);
+
+  // Ertelenen bildirimi iptal et.
+  await _plugin.cancel(id: id + 10000);
+}
 }
