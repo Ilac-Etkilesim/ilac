@@ -213,7 +213,8 @@ class _ManualGtinDialog extends StatefulWidget {
   const _ManualGtinDialog();
 
   @override
-  State<_ManualGtinDialog> createState() => _ManualGtinDialogState();
+  State<_ManualGtinDialog> createState() =>
+      _ManualGtinDialogState();
 }
 
 class _ManualGtinDialogState extends State<_ManualGtinDialog> {
@@ -230,7 +231,9 @@ class _ManualGtinDialogState extends State<_ManualGtinDialog> {
     final normalized = normalizeManualGtin(_controller.text);
 
     if (normalized == null) {
-      setState(() => _error = '14 haneli geçerli bir kod girin.');
+      setState(() {
+        _error = '14 haneli geçerli bir GTIN kodu girin.';
+      });
       return;
     }
 
@@ -239,76 +242,105 @@ class _ManualGtinDialogState extends State<_ManualGtinDialog> {
 
   @override
   Widget build(BuildContext context) {
-    return AlertDialog(
-      title: const Text(
-        'Kodu elle gir',
-        style: TextStyle(fontSize: 22),
+    return Dialog(
+      insetPadding: const EdgeInsets.symmetric(
+        horizontal: 16,
+        vertical: 12,
       ),
-      content: Column(
-        mainAxisSize: MainAxisSize.min,
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          const Text(
-            'Kutunun üzerindeki 14 haneli numarayı yazın.',
-            style: TextStyle(fontSize: 17),
-          ),
-          const SizedBox(height: 12),
-          TextField(
-            controller: _controller,
-            autofocus: true,
-            keyboardType: TextInputType.number,
-            inputFormatters: [
-              FilteringTextInputFormatter.digitsOnly,
-            ],
-            maxLength: 14,
-            style: const TextStyle(
-              fontSize: 22,
-              letterSpacing: 2,
+
+      // Klavye açıkken tüm pencerenin kaydırılmasını sağlar.
+      child: SingleChildScrollView(
+        padding: const EdgeInsets.all(20),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Text(
+              'Kodu elle gir',
+              style: Theme.of(context).textTheme.titleLarge,
             ),
-            decoration: InputDecoration(
-              hintText: '99990000000008',
-              border: const OutlineInputBorder(),
-              errorText: _error,
-              errorStyle: const TextStyle(
-                fontSize: 16,
-                color: Color(0xFFB3261E),
+
+            const SizedBox(height: 16),
+
+            const Text(
+              'Kutunun üzerindeki 14 haneli numarayı yazın.',
+              style: TextStyle(fontSize: 16),
+            ),
+
+            const SizedBox(height: 12),
+
+            TextField(
+              controller: _controller,
+              autofocus: true,
+              keyboardType: TextInputType.number,
+
+              inputFormatters: [
+                FilteringTextInputFormatter.digitsOnly,
+              ],
+
+              maxLength: 14,
+
+              style: const TextStyle(
+                fontSize: 18,
+              ),
+
+              decoration: InputDecoration(
+                hintText: '99990000000008',
+                border: const OutlineInputBorder(),
+                errorText: _error,
+                errorMaxLines: 3,
+                errorStyle: const TextStyle(
+                  fontSize: 13,
+                  color: Color(0xFFB3261E),
+                ),
+              ),
+
+              // Kullanıcı kodu düzenlediğinde eski hatayı kaldır.
+              onChanged: (_) {
+                if (_error != null) {
+                  setState(() {
+                    _error = null;
+                  });
+                }
+              },
+
+              onSubmitted: (_) => _submit(),
+            ),
+
+            const SizedBox(height: 8),
+
+            const Text(
+              'Elle girilen kod ilaç güvenliğini doğrulamaz; '
+              'yalnızca katalog eşleştirme denemesidir.',
+              style: TextStyle(
+                fontSize: 13,
+                color: Color(0xFF526783),
               ),
             ),
-            onSubmitted: (_) => _submit(),
-          ),
-          const SizedBox(height: 8),
-          const Text(
-            'Elle girilen kod ilaç güvenliğini doğrulamaz; '
-            'yalnızca katalog eşleştirme denemesidir.',
-            style: TextStyle(
-              fontSize: 14,
-              color: Color(0xFF526783),
+
+            const SizedBox(height: 16),
+
+            // Küçük ekranlarda butonların taşmasını önler.
+            Wrap(
+              alignment: WrapAlignment.end,
+              spacing: 8,
+              runSpacing: 8,
+              children: [
+                TextButton(
+                  onPressed: () =>
+                      Navigator.of(context).pop(),
+                  child: const Text('Vazgeç'),
+                ),
+
+                FilledButton(
+                  onPressed: _submit,
+                  child: const Text('Onayla'),
+                ),
+              ],
             ),
-          ),
-        ],
+          ],
+        ),
       ),
-      actions: [
-        SizedBox(
-          height: 52,
-          child: TextButton(
-            onPressed: () => Navigator.of(context).pop(),
-            child: const Text(
-              'Vazgeç',
-              style: TextStyle(fontSize: 18),
-            ),
-          ),
-        ),
-        SizedBox(
-          height: 52,
-          child: FilledButton(
-            onPressed: _submit,
-            child: const Text(
-              'Onayla',
-              style: TextStyle(fontSize: 18),
-            ),
-          ),
-        ),
-      ],
     );
   }
 }
