@@ -183,9 +183,9 @@ class NotificationService {
     await _plugin.zonedSchedule(
       id: id,
       title: 'DEMO - İlaç hatırlatıcı',
-      body:
-          'DEMO hatırlatma: $medicationName için belirlediğiniz saat geldi.'
-          ' Gerçek ilaç planı değildir.',
+    body:
+    'DEMO: İlaç hatırlatma saatiniz geldi.'
+    ' Gerçek ilaç planı değildir.',
       scheduledDate: scheduledDate,
       notificationDetails: const NotificationDetails(
         
@@ -244,9 +244,9 @@ Future<void> snoozeMedication({
   await _plugin.zonedSchedule(
     id: id + _snoozeOffset,
     title: 'Ertelenen ilaç hatırlatması',
-    body:
-        'DEMO: $medicationName için hatırlatma zamanı.'
-        ' Gerçek ilaç planı değildir.',
+   body:
+    'DEMO: Ertelenen hatırlatma saatiniz geldi.'
+    ' Gerçek ilaç planı değildir.',
     scheduledDate: scheduledDate,
     notificationDetails: const NotificationDetails(
       android: AndroidNotificationDetails(
