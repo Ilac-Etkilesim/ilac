@@ -30,6 +30,17 @@ class PatientPage extends StatefulWidget {
 class _PatientPageState extends State<PatientPage> {
   final DoseStorage _doseStorage = const DoseStorage();
   bool _loading = true;
+  bool _loadingReminders = true;
+  Map<int, String?>? _pendingReminderTimes;
+
+  int _reminderId(DemoDose dose) =>
+      NotificationService.dailyReminderId(dose.id);
+
+  bool? _hasReminder(DemoDose dose) =>
+      _pendingReminderTimes?.containsKey(_reminderId(dose));
+
+  String _reminderTime(DemoDose dose) =>
+      _pendingReminderTimes?[_reminderId(dose)] ?? dose.time;
 
   final doses = [
     DemoDose(1, 'Örnek İlaç A', '1 tablet · demo', '08:00', 'Sabah'),
@@ -43,6 +54,7 @@ class _PatientPageState extends State<PatientPage> {
   void initState() {
     super.initState();
     _loadDoses();
+    _loadReminders();
   }
 
   Future<void> _loadDoses() async {
@@ -56,36 +68,84 @@ class _PatientPageState extends State<PatientPage> {
     });
   }
 
+  Future<void> _loadReminders() async {
+    try {
+      final times = await NotificationService.instance.pendingReminderTimes(
+        doses.map(_reminderId).toSet(),
+      );
+      if (!mounted) return;
+      _pendingReminderTimes = times;
+    } catch (error) {
+      debugPrint('Hatırlatma durumu okunamadı: $error');
+    } finally {
+      if (mounted) setState(() => _loadingReminders = false);
+    }
+  }
+
   Future<void> _toggleDose(DemoDose dose) async {
-    setState(() => dose.taken = !dose.taken);
+    final taken = !dose.taken;
+    setState(() => dose.taken = taken);
     final takenIds = doses.where((d) => d.taken).map((d) => d.id).toSet();
     await _doseStorage.saveTaken(DateTime.now(), takenIds);
+    if (!taken) return;
+
+    try {
+      await NotificationService.instance.cancelSnooze(_reminderId(dose));
+    } catch (error) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('Ertelenen hatırlatma iptal edilemedi.')),
+      );
+    }
   }
 
   Future<void> _scheduleReminder(DemoDose dose) async {
     setState(() => sending = true);
 
     try {
-      final parts = dose.time.split(':');
+      final parts = _reminderTime(dose).split(':');
+      final selectedTime = await showTimePicker(
+        context: context,
+        initialTime: TimeOfDay(
+          hour: int.parse(parts[0]),
+          minute: int.parse(parts[1]),
+        ),
+        helpText: 'Hatırlatma saati',
+      );
+      if (!mounted || selectedTime == null) return;
 
-      final success = await NotificationService.instance
+      final time =
+          '${selectedTime.hour.toString().padLeft(2, '0')}:'
+          '${selectedTime.minute.toString().padLeft(2, '0')}';
+      final result = await NotificationService.instance
           .scheduleDailyMedication(
-            id: 1000 + dose.id,
+            id: _reminderId(dose),
             medicationName: dose.label,
-            hour: int.parse(parts[0]),
-            minute: int.parse(parts[1]),
+            hour: selectedTime.hour,
+            minute: selectedTime.minute,
           );
 
       if (!mounted) return;
 
+      if (result == DailyReminderResult.exact ||
+          result == DailyReminderResult.approximate) {
+        _pendingReminderTimes?[_reminderId(dose)] = time;
+      }
+
+      final message = switch (result) {
+        DailyReminderResult.exact =>
+          '${dose.label} için günlük hatırlatma saat $time için kuruldu.',
+        DailyReminderResult.approximate =>
+          '${dose.label} için günlük hatırlatma yaklaşık $time için kuruldu. '
+              'Kesin alarm izni kapalı olduğundan bildirim gecikebilir.',
+        DailyReminderResult.notificationPermissionDenied =>
+          'Hatırlatma kurulamadı. Ayarlardan bildirimlere izin verin.',
+        DailyReminderResult.unsupportedPlatform =>
+          'Günlük hatırlatma bu cihazda desteklenmiyor.',
+      };
+
       ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(
-          content: Text(
-            success
-                ? '${dose.label} için günlük hatırlatma kuruldu. Saat: ${dose.time}. Tam saat izni yoksa gecikebilir.'
-                : 'Hatırlatma kurulamadı. Bildirim izinlerini kontrol edin.',
-          ),
-        ),
+        SnackBar(content: Text(message)),
       );
     } catch (e) {
       if (!mounted) return;
@@ -102,9 +162,10 @@ class _PatientPageState extends State<PatientPage> {
     setState(() => sending = true);
 
     try {
-      await NotificationService.instance.cancelMedication(1000 + dose.id);
+      await NotificationService.instance.cancelMedication(_reminderId(dose));
 
       if (!mounted) return;
+      _pendingReminderTimes?.remove(_reminderId(dose));
 
       ScaffoldMessenger.of(context).showSnackBar(
         SnackBar(content: Text('${dose.label} hatırlatması iptal edildi.')),
@@ -241,9 +302,14 @@ class _PatientPageState extends State<PatientPage> {
                                     ),
                                   ),
                                   Text(
-                                    '${dose.time} · ${dose.dose}',
+                                    'Doz saati: ${dose.time} · ${dose.dose}',
                                     style: const TextStyle(fontSize: 14),
                                   ),
+                                  if (_hasReminder(dose) == true)
+                                    Text(
+                                      'Hatırlatma: ${_reminderTime(dose)}',
+                                      style: const TextStyle(fontSize: 13),
+                                    ),
                                   Text(
                                     dose.taken
                                         ? 'Alındı olarak işaretlendi (demo)'
@@ -258,9 +324,15 @@ class _PatientPageState extends State<PatientPage> {
                             ),
                             const SizedBox(width: 8),
                             PopupMenuButton<String>(
-                              enabled: !sending,
-                              icon: const Icon(Icons.notifications_outlined),
-                              tooltip: 'İlaç hatırlatması',
+                              enabled: !sending && !_loadingReminders,
+                              icon: Icon(
+                                _hasReminder(dose) == true
+                                    ? Icons.notifications
+                                    : Icons.notifications_outlined,
+                              ),
+                              tooltip: _hasReminder(dose) == true
+                                  ? 'Hatırlatma kurulu'
+                                  : 'İlaç hatırlatması',
                               onSelected: (value) async {
                                 if (value == 'schedule') {
                                   await _scheduleReminder(dose);
@@ -268,16 +340,24 @@ class _PatientPageState extends State<PatientPage> {
                                   await _cancelReminder(dose);
                                 }
                               },
-                              itemBuilder: (context) => const [
-                                PopupMenuItem(
-                                  value: 'schedule',
-                                  child: Text('Hatırlatma kur'),
-                                ),
-                                PopupMenuItem(
-                                  value: 'cancel',
-                                  child: Text('Hatırlatmayı iptal et'),
-                                ),
-                              ],
+                              itemBuilder: (context) {
+                                final scheduled = _hasReminder(dose);
+                                return [
+                                  PopupMenuItem(
+                                    value: 'schedule',
+                                    child: Text(
+                                      scheduled == true
+                                          ? 'Hatırlatma saatini değiştir'
+                                          : 'Hatırlatma kur',
+                                    ),
+                                  ),
+                                  if (scheduled != false)
+                                    const PopupMenuItem(
+                                      value: 'cancel',
+                                      child: Text('Hatırlatmayı iptal et'),
+                                    ),
+                                ];
+                              },
                             ),
                             SizedBox(
                               height: 50,
