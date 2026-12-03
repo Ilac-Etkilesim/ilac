@@ -91,3 +91,40 @@ Linkler her satırın `source_reference` alanında.
 - `is_verified = true`: kural kaynakta birebir yazıyor, kaynak ve kontrol tarihi kayıtlı. Klinik onay
   değildir; açıklamalar tedavi önerisi vermez, hepsi "hekiminize veya eczacınıza danışın" ile biter.
 - Kural bulunmaması hiçbir zaman "güvenli" demek değildir: liste yalnızca 10 çift.
+
+## 6. İkinci kural seti (Sprint 5, Issue #63)
+
+Dosya: `supabase/seed/interaction_rules_kaynakli_2.sql` · Test: `supabase/tests/interaction_rules_kaynakli_2.sql`
+
+İlk sete (K01–K10) dokunmadan 14 yeni çift. Kaynak politikası ve eksik veri kuralları 5. bölümle aynı;
+kaynaklar 4 Aralık 2026'da açılıp kontrol edildi.
+
+| Kod | Çift | Şiddet | Kaynak (bölüm) |
+|---|---|---|---|
+| K11 | klopidogrel + omeprazol | moderate | PLAVIX prospektüsü, rev. 05/2019 (5.1, 7.1) |
+| K12 | klopidogrel + esomeprazol | moderate | PLAVIX prospektüsü, rev. 05/2019 (5.1, 7.1) |
+| K13 | fluoksetin + moklobemid | major | PROZAC prospektüsü, rev. 08/2023 (4.1) |
+| K14 | fluoksetin + linezolid | major | PROZAC prospektüsü, rev. 08/2023 (4.1) |
+| K15 | rasajilin + tramadol | major | Rasajilin tablet prospektüsü (Mylan), rev. 04/2022 (4) |
+| K16 | azatioprin + allopurinol | major | IMURAN prospektüsü, rev. 07/2024 (ilaç etkileşimleri) |
+| K17 | simvastatin + siklosporin | major | ZOCOR prospektüsü, rev. 08/2023 (4) |
+| K18 | simvastatin + gemfibrozil | major | ZOCOR prospektüsü, rev. 08/2023 (4) |
+| K19 | lovastatin + klaritromisin | major | Lovastatin tablet prospektüsü, rev. 10/2025 (4) |
+| K20 | lovastatin + itrakonazol | major | Lovastatin tablet prospektüsü, rev. 10/2025 (4) |
+| K21 | siprofloksasin + teofilin | major | CIPRO prospektüsü, rev. 07/2016 (5.9, 7) |
+| K22 | kolşisin + siklosporin | major | COLCRYS prospektüsü, rev. 12/2015 (4, 7) |
+| K23 | riosiguat + sildenafil | major | ADEMPAS prospektüsü, rev. 09/2021 (4.3, 7.1) |
+| K24 | riosiguat + tadalafil | major | ADEMPAS prospektüsü, rev. 09/2021 (4.3, 7.1) |
+
+K11 ve K12 kontrendikasyon değil, prospektüs "birlikte kullanmaktan kaçının" diyor; bu yüzden `moderate`.
+Prospektüs pantoprazolü saymıyor, o yüzden klopidogrel + pantoprazol için kural yok.
+
+**İlk setten farkı: ad listesiyle eşleme.** Bu sette etken maddeler ATC koduyla değil, katalogdaki adların
+açık listesiyle bulunuyor (14 çift şu an 29 satır). Sebep katalogda görülen bir hata: tramadolün ATC kodu
+(N02AX02) `mefenamic acid` kaydında da var, çünkü TİTCK listesinde ROLADOL 50 MG KAPSÜL'ün ATC kodu tramadolün
+ama etkin maddesi "mefenamic acid" yazılmış; ikisinden biri hatalı (50 mg kapsül büyük olasılıkla tramadol).
+ATC ile eşleseydik rasajilin kuralı mefenamik aside bağlanacaktı. Bu ürün okutulduğunda tramadol kuralı
+çalışmaz; kaynak veride düzeltilene kadar bilinen sınır.
+
+Ad listesindeki bir ad katalogda değişirse betiğin sonundaki rapor "bulunan/listelenen" sayısını eksik
+gösterir ve test kod sayısında düşer.
