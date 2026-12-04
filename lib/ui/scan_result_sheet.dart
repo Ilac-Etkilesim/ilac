@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import '../models/risk_result.dart';
 import '../services/catalog_service.dart';
 
 const kNavy = Color(0xFF19345E);
@@ -16,16 +17,22 @@ class ScanResultSheet extends StatelessWidget {
     super.key,
     required this.result,
     this.onRetry,
+    this.risk,
   });
 
   final CatalogResult result;
   final VoidCallback? onRetry;
+
+  /// Etkileşim kontrolünün sonucu (#55). `null` ise kontrol bu akışta
+  /// çalıştırılmamıştır ve ekran bunu açıkça söyler.
+  final RiskResult? risk;
 
   /// Alt sayfayı modal olarak açan yardımcı fonksiyon.
   static Future<void> show(
     BuildContext context, {
     required CatalogResult result,
     VoidCallback? onRetry,
+    RiskResult? risk,
   }) {
     return showModalBottomSheet<void>(
       context: context,
@@ -37,6 +44,7 @@ class ScanResultSheet extends StatelessWidget {
       builder: (_) => ScanResultSheet(
         result: result,
         onRetry: onRetry,
+        risk: risk,
       ),
     );
   }
@@ -235,13 +243,21 @@ class ScanResultSheet extends StatelessWidget {
         ),
         const SizedBox(height: 16),
 
+        // Etkileşim kontrolü sonucu (#55)
+        if (risk != null) ...[
+          _buildRiskCard(risk!),
+          const SizedBox(height: 16),
+        ],
+
         // Tıbbi Sınır Uyarısı
         _buildMedicalNoticeBox(
           title: 'Tıbbi Bilgilendirme',
-          message:
-              'Ürün adının görüntülenmesi ilacın durumunu veya kişisel tedavi sürecinizi değerlendirmez. '
-              'İlaç etkileşim kontrolü bu sürümde henüz bağlı değildir. '
-              'İlaç alımı öncesinde hekiminize veya eczacınıza danışınız.',
+          message: risk == null
+              ? 'Ürün adının görüntülenmesi ilacın durumunu veya kişisel tedavi sürecinizi değerlendirmez. '
+                  'İlaç etkileşim kontrolü bu sürümde henüz bağlı değildir. '
+                  'İlaç alımı öncesinde hekiminize veya eczacınıza danışınız.'
+              : 'Etkileşim kontrolü yalnızca kayıtlı kurallara dayanır ve eksiksiz değildir. '
+                  'Bu bilgi tıbbi tavsiye değildir; ilaç alımı öncesinde hekiminize veya eczacınıza danışınız.',
           backgroundColor: kInfoBg,
           borderColor: kInfoBlue,
           textColor: const Color(0xFF1E3A8A),
@@ -513,6 +529,123 @@ class ScanResultSheet extends StatelessWidget {
           icon: Icons.help_outline,
         ),
       ],
+    );
+  }
+
+  /// Etkileşim kontrolü kartı (#55).
+  ///
+  /// Renk tek başına bilgi taşımaz: her durumda ikon + başlık metni birlikte
+  /// gösterilir. Hiçbir durumda "güvenli" veya "etkileşim yok" yazılmaz.
+  Widget _buildRiskCard(RiskResult risk) {
+    final IconData icon;
+    final String title;
+    final List<String> lines = [];
+    final Color fg;
+    final Color bg;
+
+    switch (risk.status) {
+      case RiskStatus.riskFound:
+        final major = risk.severity == RiskSeverity.major;
+        icon = major ? Icons.report_rounded : Icons.warning_amber_rounded;
+        title = 'Bilinen etkileşim bulundu';
+        fg = major ? kDangerRed : kWarningAmber;
+        bg = major ? kDangerBg : kWarningBg;
+        lines.add('Şiddet: ${risk.severityLabel}');
+        if (risk.explanation != null && risk.explanation!.isNotEmpty) {
+          lines.add(risk.explanation!);
+        }
+        if (risk.source != null && risk.source!.isNotEmpty) {
+          lines.add('Kaynak: ${risk.source}');
+        }
+        if (risk.sameIngredient) {
+          lines.add('Ayrıca aynı etken madde listenizde zaten var.');
+        }
+        lines.add('Bu ilacı kullanmadan önce eczacınıza veya hekiminize danışın.');
+      case RiskStatus.sameIngredient:
+        icon = Icons.layers_rounded;
+        title = 'Aynı etken madde zaten listenizde';
+        fg = kWarningAmber;
+        bg = kWarningBg;
+        if (risk.ingredient != null) lines.add('Etken madde: ${risk.ingredient}');
+        if (risk.existingProduct != null) {
+          lines.add('Listenizdeki ilaç: ${risk.existingProduct}');
+        }
+        lines.add('Aynı etken maddeyi iki kez almamak için eczacınıza danışın.');
+      case RiskStatus.notEvaluated:
+      case RiskStatus.demoOnly:
+      case RiskStatus.productNotFound:
+      case RiskStatus.queryFailed:
+        icon = Icons.help_outline_rounded;
+        title = 'Kontrol tamamlanamadı';
+        fg = const Color(0xFF334155);
+        bg = Colors.grey.shade100;
+        lines.add(switch (risk.status) {
+          RiskStatus.demoOnly => 'Demo kayıtlarda etkileşim kontrolü yapılmaz.',
+          RiskStatus.productNotFound =>
+            'Ürün katalogda bulunamadığı için etkileşim kontrolü yapılamadı.',
+          RiskStatus.queryFailed =>
+            'Sunucuya ulaşılamadığı için etkileşim kontrolü yapılamadı. Bağlantınızı kontrol edip yeniden deneyin.',
+          _ => 'Bu ürün için kayıtlı bir etkileşim kuralı bulunamadı. '
+              'Bu, etkileşim olmadığı anlamına gelmez.',
+        });
+        lines.add('Emin olmak için eczacınıza danışın.');
+    }
+
+    return Container(
+      key: const Key('risk_card'),
+      padding: const EdgeInsets.all(16),
+      decoration: BoxDecoration(
+        color: bg,
+        borderRadius: BorderRadius.circular(16),
+        border: Border.all(color: fg.withValues(alpha: 0.6), width: 1.5),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Icon(icon, color: fg, size: 28, semanticLabel: title),
+              const SizedBox(width: 10),
+              Expanded(
+                child: Text(
+                  title,
+                  key: const Key('risk_title'),
+                  style: TextStyle(
+                    fontSize: 19,
+                    fontWeight: FontWeight.w800,
+                    color: fg,
+                    height: 1.2,
+                  ),
+                ),
+              ),
+            ],
+          ),
+          const SizedBox(height: 10),
+          for (final line in lines) ...[
+            Text(
+              line,
+              style: const TextStyle(
+                fontSize: 16,
+                height: 1.35,
+                fontWeight: FontWeight.w600,
+                color: Color(0xFF1E293B),
+              ),
+            ),
+            const SizedBox(height: 6),
+          ],
+          if (risk.needsReview)
+            Text(
+              'Etken madde verisi inceleme bekliyor; sonuç eksik olabilir.',
+              key: const Key('risk_needs_review'),
+              style: TextStyle(
+                fontSize: 15,
+                fontWeight: FontWeight.w700,
+                color: Colors.amber.shade900,
+              ),
+            ),
+        ],
+      ),
     );
   }
 
