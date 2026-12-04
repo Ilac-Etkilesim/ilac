@@ -6,6 +6,8 @@ import 'package:ilac_yakinlik_takip/ui/medication_app.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 
+import 'support/mock_pending_notifications.dart';
+
 class _FakeFailingAuthService extends AuthService {
   const _FakeFailingAuthService();
 
@@ -117,6 +119,7 @@ void main() {
   });
 
   testWidgets('Giriş yapmadan demo olarak devam et tıklandığında HomeShell ekranına yönlendirilir', (tester) async {
+    mockPendingNotifications(tester);
     await setLargeScreen(tester);
     await tester.pumpWidget(createLoginWidget());
 
@@ -129,6 +132,7 @@ void main() {
   });
 
   testWidgets('HomeShell üzerinde çıkış butonu bulunur ve tıklandığında onay diyalogu açılır', (tester) async {
+    mockPendingNotifications(tester);
     await setLargeScreen(tester);
     await tester.pumpWidget(const MaterialApp(
       home: HomeShell(isDemoMode: true),

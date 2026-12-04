@@ -1,20 +1,68 @@
 import 'package:flutter_local_notifications/flutter_local_notifications.dart';
+import 'package:timezone/timezone.dart' as tz;
+import 'package:timezone/data/latest.dart' as tzdata;
+import 'dart:convert';
+import 'package:flutter/widgets.dart';
+
+import 'dose_storage.dart';
 
 /// Sprint 0: Yalnızca anlık, test amaçlı yerel bildirim.
 /// Planlı hatırlatma ve FCM bu sürümde yoktur.
+
+@pragma('vm:entry-point')
+void notificationTapBackground(NotificationResponse response) async {
+  if (response.actionId != 'snooze_10') return;
+
+  WidgetsFlutterBinding.ensureInitialized();
+
+  final payload = response.payload;
+  if (payload == null) return;
+
+  final data = jsonDecode(payload) as Map<String, dynamic>;
+
+  await NotificationService.instance.snoozeMedication(
+    id: data['id'] as int,
+    medicationName: data['medicationName'] as String,
+  );
+}
+
+enum DailyReminderResult {
+  exact,
+  approximate,
+  notificationPermissionDenied,
+  unsupportedPlatform,
+}
+
 class NotificationService {
   NotificationService._();
   static final NotificationService instance = NotificationService._();
-  final FlutterLocalNotificationsPlugin _plugin = FlutterLocalNotificationsPlugin();
+  static const _dailyReminderOffset = 1000;
+  static const _snoozeOffset = 10000;
+
+  static int dailyReminderId(int doseId) => _dailyReminderOffset + doseId;
+
+  Future<bool> _isTakenToday(int id) async {
+    final takenIds = await DoseStorage.instance.loadTaken(
+      DateTime.now(),
+      refresh: true,
+    );
+    return takenIds.contains(id - _dailyReminderOffset);
+  }
+  final FlutterLocalNotificationsPlugin _plugin =
+      FlutterLocalNotificationsPlugin();
   bool _initialized = false;
 
   Future<void> _prepare() async {
     if (_initialized) return;
+    tzdata.initializeTimeZones();
+    tz.setLocalLocation(tz.getLocation('Europe/Istanbul'));
     await _plugin.initialize(
       settings: const InitializationSettings(
         android: AndroidInitializationSettings('@mipmap/ic_launcher'),
         iOS: DarwinInitializationSettings(),
       ),
+ onDidReceiveNotificationResponse: notificationTapBackground,
+  onDidReceiveBackgroundNotificationResponse: notificationTapBackground,
     );
     _initialized = true;
   }
@@ -26,19 +74,24 @@ class NotificationService {
     await _prepare();
 
     final androidGranted = await _plugin
-        .resolvePlatformSpecificImplementation<AndroidFlutterLocalNotificationsPlugin>()
+        .resolvePlatformSpecificImplementation<
+          AndroidFlutterLocalNotificationsPlugin
+        >()
         ?.requestNotificationsPermission();
     if (androidGranted == false) return false;
 
     final iosGranted = await _plugin
-        .resolvePlatformSpecificImplementation<IOSFlutterLocalNotificationsPlugin>()
+        .resolvePlatformSpecificImplementation<
+          IOSFlutterLocalNotificationsPlugin
+        >()
         ?.requestPermissions(alert: true, badge: true, sound: true);
     if (iosGranted == false) return false;
 
     await _plugin.show(
       id: 101,
       title: 'İlaç Hatırlatıcısı — DEMO',
-      body: 'Bu, test amaçlı bir yerel bildirimdir. Gerçek ilaç planı değildir.',
+      body:
+          'Bu, test amaçlı bir yerel bildirimdir. Gerçek ilaç planı değildir.',
       notificationDetails: const NotificationDetails(
         android: AndroidNotificationDetails(
           'demo_reminders',
@@ -51,5 +104,190 @@ class NotificationService {
       ),
     );
     return true;
+  }
+
+  Future<Map<int, String?>> pendingReminderTimes(Set<int> ids) async {
+    await _prepare();
+    final requests = await _plugin.pendingNotificationRequests();
+    return {
+      for (final request in requests)
+        if (ids.contains(request.id))
+          request.id: _reminderTimeFromPayload(request.payload),
+    };
+  }
+
+  String? _reminderTimeFromPayload(String? payload) {
+    if (payload == null) return null;
+    try {
+      final data = jsonDecode(payload);
+      if (data is! Map<String, dynamic>) return null;
+      final time = data['reminderTime'];
+      if (time is String &&
+          RegExp(r'^(?:[01][0-9]|2[0-3]):[0-5][0-9]$').hasMatch(time)) {
+        return time;
+      }
+    } on FormatException {
+      return null;
+    }
+    return null;
+  }
+
+  Future<DailyReminderResult> scheduleDailyMedication({
+    required int id,
+    required String medicationName,
+    required int hour,
+    required int minute,
+  }) async {
+    await _prepare();
+
+    final android = _plugin
+        .resolvePlatformSpecificImplementation<
+          AndroidFlutterLocalNotificationsPlugin
+        >();
+
+    if (android == null) {
+      return DailyReminderResult.unsupportedPlatform;
+    }
+
+    var granted = await android.areNotificationsEnabled() ?? false;
+
+    if (!granted) {
+      granted = await android.requestNotificationsPermission() ?? false;
+    }
+
+    if (!granted) {
+      return DailyReminderResult.notificationPermissionDenied;
+    }
+
+    var exact = await android.canScheduleExactNotifications() ?? false;
+
+    if (!exact) {
+      exact = await android.requestExactAlarmsPermission() ?? false;
+    }
+
+    final now = tz.TZDateTime.now(tz.local);
+
+    var scheduledDate = tz.TZDateTime(
+      tz.local,
+      now.year,
+      now.month,
+      now.day,
+      hour,
+      minute,
+    );
+
+    if (!scheduledDate.isAfter(now)) {
+      scheduledDate = scheduledDate.add(const Duration(days: 1));
+    }
+
+    await _plugin.zonedSchedule(
+      id: id,
+      title: 'DEMO - İlaç hatırlatıcı',
+    body:
+    'DEMO: İlaç hatırlatma saatiniz geldi.'
+    ' Gerçek ilaç planı değildir.',
+      scheduledDate: scheduledDate,
+      notificationDetails: const NotificationDetails(
+        
+android: AndroidNotificationDetails(
+  'ilac_kanali',
+  'İlaç Hatırlatmaları',
+  channelDescription: 'Günlük ilaç bildirimleri',
+  importance: Importance.max,
+  priority: Priority.high,
+  actions: [
+    AndroidNotificationAction(
+      'snooze_10',
+      '10 dakika ertele',
+      showsUserInterface: false,
+      cancelNotification: true,
+    ),
+  ],
+),
+
+      ),
+      androidScheduleMode: exact
+          ? AndroidScheduleMode.exactAllowWhileIdle
+          : AndroidScheduleMode.inexactAllowWhileIdle,
+      matchDateTimeComponents: DateTimeComponents.time,
+      payload: jsonEncode({
+        'id': id,
+        'medicationName': medicationName,
+        'reminderTime':
+            '${hour.toString().padLeft(2, '0')}:${minute.toString().padLeft(2, '0')}',
+      }),
+    );
+
+    return exact
+        ? DailyReminderResult.exact
+        : DailyReminderResult.approximate;
+  }
+
+Future<void> snoozeMedication({
+  required int id,
+  required String medicationName,
+}) async {
+  await _prepare();
+
+  final android = _plugin
+      .resolvePlatformSpecificImplementation<
+          AndroidFlutterLocalNotificationsPlugin>();
+
+  if (android == null || await _isTakenToday(id)) return;
+
+  final exact =
+      await android.canScheduleExactNotifications() ?? false;
+
+  final scheduledDate = tz.TZDateTime.now(tz.local)
+      .add(const Duration(minutes: 10));
+
+  await _plugin.zonedSchedule(
+    id: id + _snoozeOffset,
+    title: 'Ertelenen ilaç hatırlatması',
+   body:
+    'DEMO: Ertelenen hatırlatma saatiniz geldi.'
+    ' Gerçek ilaç planı değildir.',
+    scheduledDate: scheduledDate,
+    notificationDetails: const NotificationDetails(
+      android: AndroidNotificationDetails(
+        'ilac_kanali',
+        'İlaç Hatırlatmaları',
+        channelDescription: 'Günlük ilaç bildirimleri',
+        importance: Importance.max,
+        priority: Priority.high,
+        actions: [
+          AndroidNotificationAction(
+            'snooze_10',
+            '10 dakika ertele',
+            showsUserInterface: false,
+            cancelNotification: true,
+          ),
+        ],
+      ),
+    ),
+    androidScheduleMode: exact
+        ? AndroidScheduleMode.exactAllowWhileIdle
+        : AndroidScheduleMode.inexactAllowWhileIdle,
+    payload: jsonEncode({
+      'id': id,
+      'medicationName': medicationName,
+    }),
+  );
+
+  // The dose can be confirmed while the background action is scheduling.
+  if (await _isTakenToday(id)) {
+    await cancelSnooze(id);
+  }
+}
+
+  Future<void> cancelSnooze(int id) async {
+    await _prepare();
+    await _plugin.cancel(id: id + _snoozeOffset);
+  }
+
+  Future<void> cancelMedication(int id) async {
+    await _prepare();
+    await _plugin.cancel(id: id);
+    await cancelSnooze(id);
   }
 }
