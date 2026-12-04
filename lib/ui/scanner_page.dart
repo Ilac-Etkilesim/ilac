@@ -174,12 +174,8 @@ class _ScannerPageState extends State<ScannerPage> {
                   children: [
                     const Text(
                       'İlaç kutusundaki karekod alanını kameraya tutun.\n'
-                      'Yalnızca GS1 DataMatrix/GTIN okuma denemesidir; '
-                      'ilaç güvenlik kontrolü yapılmaz.',
-                      style: TextStyle(
-                        fontSize: 17,
-                        color: Colors.white,
-                      ),
+                      'Yalnızca GS1 DataMatrix/GTIN okuma denemesidir; etkileşim ve klinik kontrol yapılmaz.',
+                      style: TextStyle(fontSize: 17, color: Colors.white),
                       textAlign: TextAlign.center,
                     ),
                     const SizedBox(height: 16),
