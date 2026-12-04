@@ -1,6 +1,6 @@
 -- SPRINT 5 / TASLAK. 001, 002 ve 004'ten SONRA uygulanır (003 olsa da olmasa da çalışır).
 -- Canlı ortamda çalıştırmadan önce Metehan + Eray incelemeli; ekip onayı gerekir.
--- Henüz ilac-dev'e uygulanmadı (bkz. docs/16).
+-- Henüz ilac-dev'e uygulanmadı (bkz. docs/20).
 -- Kapsam: #64 hasta verisi için sunucu tarafı
 --   1) confirm_dose(): hastanın kendi dozunu tek seferde, mükerrersiz onaylaması
 --   2) patient_medications: hasta yalnızca kendi ilacını ekler / pasif yapar
@@ -35,7 +35,7 @@
 --   updated_at trigger'ı değişikliği işaretler). Zaten 'taken' ise hiçbir şey
 --   yazılmaz, updated_at değişmez.
 --
--- Dönüş (jsonb), hata kodları ve Flutter tarafı kullanımı: docs/16.
+-- Dönüş (jsonb), hata kodları ve Flutter tarafı kullanımı: docs/20.
 -- ---------------------------------------------------------------------------
 
 -- ---------------------------------------------------------------------------
