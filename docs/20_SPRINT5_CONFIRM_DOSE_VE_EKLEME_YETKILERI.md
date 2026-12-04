@@ -4,13 +4,19 @@
 **Bu fonksiyonu kullanacaklar:** Melike (#61), Gizem (#62)
 **Teknik gözden geçiren:** Eray
 **Dosyalar:**
-- `supabase/migrations/20261205_005_confirm_dose.sql` — migration (001, 002, 004'ten sonra; 003'ten bağımsız)
-- `supabase/tests/confirm_dose.sql` — senaryo testleri (kendi kendini geri alır)
+- `supabase/migrations/20261205_005_confirm_dose.sql` — migration (001 ve 002'den sonra; 003 ve 004'e bağımlı değil, olsalar da olmasalar da çalışır)
+- `supabase/tests/confirm_dose.sql` — senaryo testleri (kendi kendini geri alır; 003 uygulanmış olsa da olmasa da çalışır)
 
 > **Durum: Henüz uygulanmadı — ekip onayı bekleniyor.**
 > 005 migration'ı `ilac-dev` projesine **uygulanmadı**. CLAUDE.md gereği migration
 > öncesi ekipten açık onay alınacak. Uygulama tarihi ve sonucu aşağıdaki
 > "ilac-dev'e uygulama" bölümündeki tabloya, uygulandıktan sonra yazılacak.
+>
+> `ilac-dev`'in bilinen durumu (docs/19, 23 Kasım 2026): 001, 002 ve 003 uygulanmış ve
+> `supabase_migrations.schema_migrations` takip tablosuna kaydedilmiş. 004
+> (`catalog_lookup`) o belgede listelenmiyor; uygulanıp uygulanmadığı aşağıdaki 2. adımda
+> kontrol edilecek. Supabase GitHub entegrasyonu bağlı değil (docs/19 §7), yani bu PR'ın
+> merge edilmesi 005'i otomatik **uygulamaz**; entegrasyon ileride bağlanırsa bu durum değişir.
 
 ## Ne değişti?
 
@@ -100,7 +106,9 @@ Arayüz `message` anahtarına göre karar vermeli; `details` metni değişebilir
 ## Testleri çalıştırma
 
 ### Yerelde / CI'da
-Testler, Eray'ın SQL CI'ındaki (`feature/eray-sql-ci`, `supabase/ci/supabase_taklit.sql`) gibi düz bir PostgreSQL üzerinde çalışır: önce taklit katmanı, sonra migration'lar sırayla, sonra `supabase/tests/*.sql` dosyaları `psql -v ON_ERROR_STOP=1 -X -q -f <dosya>` ile.
+Testler, SQL CI'ındaki (`.github/workflows/supabase-sql-tests.yml`, `supabase/ci/supabase_taklit.sql`) gibi düz bir PostgreSQL üzerinde çalışır: önce taklit katmanı, sonra `supabase/migrations/*.sql` dosyalarının hepsi ad sırasıyla (001 → 002 → 003 → 004 → 005), sonra `supabase/tests/*.sql` dosyaları `psql -v ON_ERROR_STOP=1 -X -q -f <dosya>` ile.
+
+**003 notu:** 003 (`profile_on_signup`) `auth.users`'a eklenen her kullanıcı için `profiles` satırını trigger ile açıyor. Bu yüzden test fixture'ı `profiles`'a `on conflict (id) do update set display_name = excluded.display_name` ile yazıyor (`rls_scenarios.sql` ile aynı yöntem); böylece test 003 uygulanmış olsa da olmasa da çalışıyor.
 
 ### Yerel ön doğrulama (4 Aralık 2026)
 
@@ -114,6 +122,14 @@ Bilgisayarımda Docker/psql olmadığı için PyPI'daki `pgserver` paketinin iç
 | `confirm_dose.sql` | `CONFIRM_DOSE SENARYOLARI GEÇTİ` |
 | `rls_scenarios.sql` | `TÜM SENARYOLAR GEÇTİ` (regresyon yok) |
 | Negatif kontroller (migration bilerek bozuldu) | Sahiplik koşulu silinince 4d, `on conflict ... do update` yerine `do nothing` yazılınca 2c, sütun bazlı insert yetkisi kaldırılınca 1g, anon `revoke`'u kaldırılınca 1e **başarısız** oldu — testler gerçekten hata yakalıyor |
+
+**Tekrar (dev'e 003 ve SQL CI girdikten sonra, aynı gün):** İlk sürümdeki fixture `profiles`'a düz insert yaptığı için 003'lü CI'da `profiles_pkey` çakışmasıyla düştü (yerelde de aynı hata tekrarlandı). Fixture düzeltildikten sonra repodaki taklit katmanıyla üç düzende çalıştırıldı:
+
+| Düzen | Migration'lar | Testler | Sonuç |
+|---|---|---|---|
+| CI ile aynı | 001 → 002 → 003 → 004 → 005 | `catalog_lookup`, `catalog_rls`, `confirm_dose`, `rls_scenarios` | Dördü de GEÇTİ |
+| 003'süz | 001 → 002 → 004 → 005 | aynı dört dosya | Dördü de GEÇTİ |
+| 003 ve 004'süz | 001 → 002 → 005 | `catalog_rls`, `confirm_dose`, `rls_scenarios` (`catalog_lookup` 004 ister) | Üçü de GEÇTİ |
 
 CI PostgreSQL 17 kullanıyor, yerel deneme 16.2 idi; bu yerel deneme canlı doğrulamanın yerini tutmaz.
 
@@ -134,27 +150,33 @@ Aynı anda gelen iki isteğin yarışı tek oturumdan test edilemiyor; bu durum 
 ## ilac-dev'e uygulama (ekip onayından SONRA)
 
 1. **Ekipten açık onay al** (CLAUDE.md) — Issue #64'e "005 uygulanıyor" yorumu yaz. Onay yoksa durma noktası burası.
-2. SQL Editor'de `select version();` ile sürümü not et. Önceki migration'ların (001, 002, 004) uygulanmış olduğunu kontrol et:
-   `select proname from pg_proc where proname in ('check_drug_risk','catalog_lookup');` → iki satır.
+2. SQL Editor'de `select version();` ile sürümü not et. Hangi migration'ların uygulandığını takip tablosundan kontrol et (docs/19 §9):
+   `select version, name from supabase_migrations.schema_migrations order by version;`
+   Beklenen (docs/19'a göre): `20261021 001_initial_draft`, `20261102 002_sprint2_rls_and_catalog`, `20261123 003_profile_on_signup`.
+   - 005 için 001 ve 002 yeterli; 003 zaten uygulanmış durumda ve 005 onunla çakışmıyor.
+   - 004'ü de kontrol et: `select count(*) from pg_proc where proname = 'catalog_lookup';`. 004 uygulanmamışsa 005 yine çalışır. Ama takip tablosunda 20261205, 20261124'ten önce kaydedilirse Supabase CLI 004'ü "sırası bozuk" sayar. Bu yüzden önerilen yol, 004'ü (ayrı onayla) önce uygulamak. Yapılamıyorsa bu durumu sonuç tablosuna not et.
 3. `confirm_dose` daha önce yanlışlıkla oluşturulmuş mu bak:
    `select pg_get_function_identity_arguments(oid) from pg_proc where proname = 'confirm_dose';` → satır gelmemeli.
 4. `supabase/migrations/20261205_005_confirm_dose.sql` dosyasının **tamamını** SQL Editor'e yapıştırıp çalıştır. Hata olursa dur, çıktıyı Issue #64'e yaz.
-5. Aynı ekranda `supabase/tests/confirm_dose.sql` dosyasının tamamını çalıştır. Sonda **`CONFIRM_DOSE SENARYOLARI GEÇTİ`** görülmeli. Betik test verisini kendisi oluşturup `rollback` ile geri alır.
-6. Regresyon için `rls_scenarios.sql`, `catalog_rls.sql`, `catalog_lookup.sql` dosyalarını da çalıştır; her biri kendi "GEÇTİ" satırını vermeli.
-7. Aşağıdaki "iki kullanıcılı canlı kontrol"ü yap.
-8. Sonuç tablosunu doldur, Issue #64'e yaz; ekran görüntüsünü issue'ya ekle.
-9. Uygulamada yalnızca **publishable key** kullanılır. `service_role` anahtarı hiçbir dosyaya, PR'a veya mesaja yazılmaz.
+5. Takip tablosuna kaydet (docs/19 §9'daki yöntemle aynı):
+   `insert into supabase_migrations.schema_migrations (version, name) values ('20261205', '005_confirm_dose');`
+6. Aynı ekranda `supabase/tests/confirm_dose.sql` dosyasının tamamını çalıştır. Sonda **`CONFIRM_DOSE SENARYOLARI GEÇTİ`** görülmeli. Betik test verisini kendisi oluşturup `rollback` ile geri alır. 003 uygulanmış olduğu için test kullanıcılarının profilleri trigger ile açılır; fixture bunu karşılıyor.
+7. Regresyon için `rls_scenarios.sql` ve `catalog_rls.sql` dosyalarını, 004 uygulanmışsa `catalog_lookup.sql` dosyasını da çalıştır; her biri kendi "GEÇTİ" satırını vermeli.
+8. Aşağıdaki "iki kullanıcılı canlı kontrol"ü yap.
+9. Sonuç tablosunu doldur, Issue #64'e yaz; ekran görüntüsünü issue'ya ekle.
+10. Uygulamada yalnızca **publishable key** kullanılır. `service_role` anahtarı hiçbir dosyaya, PR'a veya mesaja yazılmaz.
 
 **Geri alma (gerekirse, yine onayla):**
 ```sql
 drop function if exists public.confirm_dose(uuid, date);
 revoke insert on public.patient_medications from authenticated;
 grant insert on public.patient_medications to authenticated;
+delete from supabase_migrations.schema_migrations where version = '20261205';
 ```
 
 ### İki kullanıcılı canlı kontrol (uygulamadan sonra)
 
-Gerçek iki test hesabıyla (docs/15'teki kalıcı test hesabı = hasta A, ikinci bir test hesabı = hasta B; parolalar hiçbir yere yazılmaz). Kullanıcı kimliklerini Dashboard → Authentication'dan al. Her iki hesabın `profiles` satırı olmalı. Flutter ekranları (#61/#62) hazır değilse SQL Editor'de aşağıdaki gibi, transaction içinde ve sonda `rollback` ile yapılır:
+Gerçek iki test hesabıyla (docs/15'teki kalıcı test hesabı = hasta A, ikinci bir test hesabı = hasta B; parolalar hiçbir yere yazılmaz). Kullanıcı kimliklerini Dashboard → Authentication'dan al. Her iki hesabın `profiles` satırı olmalı (003 sayesinde kayıt olurken otomatik açılır; docs/19 §3). Flutter ekranları (#61/#62) hazır değilse SQL Editor'de aşağıdaki gibi, transaction içinde ve sonda `rollback` ile yapılır:
 
 ```sql
 begin;
@@ -186,11 +208,13 @@ Flutter ekranı hazırsa aynı akış uygulamadan da denenir: A ilacı ekler, "�
 
 | Adım | Beklenen | Sonuç | Not |
 |---|---|---|---|
+| Uygulama öncesi takip tablosu (001, 002, 003; 004 var mı?) | docs/19 ile tutarlı | | |
 | 005 hatasız uygulandı | Geçer | | |
+| 005 takip tablosuna kaydedildi (`20261205`) | Evet | | |
 | `confirm_dose.sql` | `CONFIRM_DOSE SENARYOLARI GEÇTİ` | | |
 | `rls_scenarios.sql` | `TÜM SENARYOLAR GEÇTİ` | | |
 | `catalog_rls.sql` | `KATALOG SENARYOLARI GEÇTİ` | | |
-| `catalog_lookup.sql` | `KATALOG SORGUSU SENARYOLARI GEÇTİ` | | |
+| `catalog_lookup.sql` (yalnızca 004 uygulanmışsa) | `KATALOG SORGUSU SENARYOLARI GEÇTİ` | | |
 | İki kullanıcılı kontrol: çift onay → 1 satır | Geçer | | |
 | İki kullanıcılı kontrol: B, A'nın ilacına doz yazamıyor | Geçer | | |
 | Test verisi geri alındı (rollback) | Evet | | |

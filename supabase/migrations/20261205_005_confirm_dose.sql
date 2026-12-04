@@ -1,4 +1,5 @@
--- SPRINT 5 / TASLAK. 001, 002 ve 004'ten SONRA uygulanır (003 olsa da olmasa da çalışır).
+-- SPRINT 5 / TASLAK. 001 ve 002'den SONRA uygulanır; 003 ve 004 olsa da olmasa da
+-- çalışır (yalnızca 001 + 002'deki tablo, politika ve trigger'ları kullanır).
 -- Canlı ortamda çalıştırmadan önce Metehan + Eray incelemeli; ekip onayı gerekir.
 -- Henüz ilac-dev'e uygulanmadı (bkz. docs/20).
 -- Kapsam: #64 hasta verisi için sunucu tarafı
