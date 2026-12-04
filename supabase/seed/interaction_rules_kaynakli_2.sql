@@ -1,10 +1,11 @@
 -- Kaynaklı etkileşim kuralları, ikinci set (Issue #63)
 -- interaction_rules_kaynakli.sql'in (#53, K01–K10) devamı: 14 yeni çift, K11–K24.
 -- İlk sete dokunmaz; yalnız "[#63 K..]" ile başlayan satırları ekler/günceller.
--- 001 + 002 uygulanmış ve gerçek TİTCK kataloğu yüklü bir veritabanında çalışır.
+-- 001 + 002 uygulanmış, gerçek TİTCK kataloğu yüklü ve etken_madde_tek_bicim.sql (#63)
+-- uygulanmış bir veritabanında çalışır; ad listeleri tek biçimdeki kanonik adlardır.
 -- Canlıya (ilac-dev) yalnızca ekip onayıyla uygulanır. Tekrar çalıştırılabilir.
 --
--- İlk setten farkı: etken maddeler ATC koduyla değil, katalogdaki adların açık
+-- İlk setten farkı: etken maddeler ATC koduyla değil, katalogdaki kanonik adların açık
 -- listesiyle bulunuyor. Sebep: bazı kayıtlarda ATC kodu yanlış madde üzerinde
 -- (ör. tramadol ATC'si N02AX02 "mefenamic acid" kaydında da var). Ad listesi
 -- incelemede tek tek görülebiliyor; katalogda adı değişen bir madde olursa
@@ -25,17 +26,17 @@ create temp table _kural (
 ) on commit drop;
 
 insert into _kural (kod, a_ad, b_ad, severity, explanation, source_name, source_reference) values
-('K11', '{klopidogrel,"klopidogrel bisulfat"}', '{omeprazol}', 'moderate',
+('K11', '{klopidogrel}', '{omeprazol}', 'moderate',
  'Omeprazol klopidogrelin vücutta etkin hâle geçmesini azaltır; klopidogrelin pıhtı önleyici etkisi belirgin düşebilir. Kaynak prospektüste bu birlikte kullanımdan kaçınılması önerilir. Hekiminize veya eczacınıza danışın.',
  'PLAVIX (klopidogrel) ABD prospektüsü, FDA, rev. 05/2019',
  '[#63 K11] https://www.accessdata.fda.gov/drugsatfda_docs/label/2019/020839s072lbl.pdf · Bölüm 5.1, 7.1'),
 
-('K12', '{klopidogrel,"klopidogrel bisulfat"}', '{esomeprazol,"esomeprazol sodyu"}', 'moderate',
+('K12', '{klopidogrel}', '{esomeprazol}', 'moderate',
  'Esomeprazol klopidogrelin vücutta etkin hâle geçmesini azaltır; klopidogrelin pıhtı önleyici etkisi belirgin düşebilir. Kaynak prospektüste bu birlikte kullanımdan kaçınılması önerilir. Hekiminize veya eczacınıza danışın.',
  'PLAVIX (klopidogrel) ABD prospektüsü, FDA, rev. 05/2019',
  '[#63 K12] https://www.accessdata.fda.gov/drugsatfda_docs/label/2019/020839s072lbl.pdf · Bölüm 5.1, 7.1'),
 
-('K13', '{fluoksetin}', '{moclobemid}', 'major',
+('K13', '{fluoksetin}', '{moklobemid}', 'major',
  'Fluoksetin ile moklobemid (bir MAO inhibitörü) birlikte kullanıldığında serotonin sendromu riski artar. Kaynak prospektüste bu birlikte kullanım, fluoksetin bırakıldıktan sonraki 5 hafta da dahil, kontrendike olarak geçer. Hekiminize veya eczacınıza danışın.',
  'PROZAC (fluoksetin) ABD prospektüsü, FDA, rev. 08/2023',
  '[#63 K13] https://www.accessdata.fda.gov/drugsatfda_docs/label/2023/018936%20s112lbl.pdf · Bölüm 4.1'),
@@ -45,17 +46,17 @@ insert into _kural (kod, a_ad, b_ad, severity, explanation, source_name, source_
  'PROZAC (fluoksetin) ABD prospektüsü, FDA, rev. 08/2023',
  '[#63 K14] https://www.accessdata.fda.gov/drugsatfda_docs/label/2023/018936%20s112lbl.pdf · Bölüm 4.1'),
 
-('K15', '{rasajilin}', '{tramadol,tramadolhidroklorur}', 'major',
+('K15', '{rasajilin}', '{tramadol}', 'major',
  'Rasajilin ile tramadol birlikte kullanıldığında serotonin sendromu riski vardır. Kaynak prospektüste bu birlikte kullanım kontrendike olarak geçer; rasajilin bırakıldıktan sonra da en az 14 gün beklenmesi istenir. Hekiminize veya eczacınıza danışın.',
  'Rasajilin tablet ABD prospektüsü (Mylan), DailyMed, rev. 04/2022',
  '[#63 K15] https://dailymed.nlm.nih.gov/dailymed/drugInfo.cfm?setid=212ec349-2fbb-43dc-9dd1-745efddb52fa · Bölüm 4'),
 
-('K16', '{azathioprine}', '{allopurinol}', 'major',
+('K16', '{azatioprin}', '{allopurinol}', 'major',
  'Allopurinol azatioprinin vücutta parçalanmasını engeller; azatioprin düzeyi yükselir ve kemik iliği baskılanması gibi ciddi yan etki riski artar. Kaynak prospektüste doz ayarı gerektiren bir birlikte kullanım olarak geçer. Hekiminize veya eczacınıza danışın.',
  'IMURAN (azatioprin) ABD prospektüsü, FDA, rev. 07/2024',
  '[#63 K16] https://www.accessdata.fda.gov/drugsatfda_docs/label/2024/017391s018lbl.pdf · Precautions: Drug Interactions'),
 
-('K17', '{simvastatin}', '{ciclosporin,siklosporin}', 'major',
+('K17', '{simvastatin}', '{siklosporin}', 'major',
  'Siklosporin simvastatinin kandaki düzeyini yükseltir; ciddi kas hasarı (rabdomiyoliz) riski artar. Kaynak prospektüste bu birlikte kullanım kontrendike olarak geçer. Hekiminize veya eczacınıza danışın.',
  'ZOCOR (simvastatin) ABD prospektüsü, FDA, rev. 08/2023',
  '[#63 K17] https://www.accessdata.fda.gov/drugsatfda_docs/label/2023/019766s104lbl.pdf · Bölüm 4 (Kontrendikasyonlar)'),
@@ -65,7 +66,7 @@ insert into _kural (kod, a_ad, b_ad, severity, explanation, source_name, source_
  'ZOCOR (simvastatin) ABD prospektüsü, FDA, rev. 08/2023',
  '[#63 K18] https://www.accessdata.fda.gov/drugsatfda_docs/label/2023/019766s104lbl.pdf · Bölüm 4 (Kontrendikasyonlar)'),
 
-('K19', '{lovastatin}', '{klaritromisin,clarithromycin,"klaritromisin laktobiyonat",klaritromisilin}', 'major',
+('K19', '{lovastatin}', '{klaritromisin}', 'major',
  'Klaritromisin lovastatinin vücuttan atılmasını yavaşlatır; kandaki lovastatin düzeyi yükselir ve ciddi kas hasarı (rabdomiyoliz) riski artar. Kaynak prospektüste bu birlikte kullanım kontrendike olarak geçer. Hekiminize veya eczacınıza danışın.',
  'Lovastatin tablet ABD prospektüsü, DailyMed, rev. 10/2025',
  '[#63 K19] https://dailymed.nlm.nih.gov/dailymed/drugInfo.cfm?setid=06b8c398-ce2e-42c1-b1a8-73cc59a080db · Bölüm 4'),
@@ -75,22 +76,22 @@ insert into _kural (kod, a_ad, b_ad, severity, explanation, source_name, source_
  'Lovastatin tablet ABD prospektüsü, DailyMed, rev. 10/2025',
  '[#63 K20] https://dailymed.nlm.nih.gov/dailymed/drugInfo.cfm?setid=06b8c398-ce2e-42c1-b1a8-73cc59a080db · Bölüm 4'),
 
-('K21', '{siprofloksasin,"ornidazol siprofloksasin"}', '{theophylline,"teofilin anhidrat"}', 'major',
+('K21', '{siprofloksasin}', '{teofilin}', 'major',
  'Siprofloksasin teofilinin kandaki düzeyini yükseltir; ciddi ve ölümcül tepkiler bildirilmiştir. Kaynak prospektüste bu birlikte kullanımdan kaçınılması önerilir. Hekiminize veya eczacınıza danışın.',
  'CIPRO (siprofloksasin) ABD prospektüsü, FDA, rev. 07/2016',
  '[#63 K21] https://www.accessdata.fda.gov/drugsatfda_docs/Label/2016/019537s086lbl.pdf · Bölüm 5.9, 7'),
 
-('K22', '{kolsisin,colchicine}', '{ciclosporin,siklosporin}', 'major',
+('K22', '{kolsisin}', '{siklosporin}', 'major',
  'Siklosporin kolşisinin vücuttan atılmasını azaltır; kolşisin zehirlenmesi gelişebilir. Kaynak prospektüste böbrek veya karaciğer yetmezliği olanlarda kontrendike, diğer hastalarda doz ayarı gerektiren bir birlikte kullanım olarak geçer. Hekiminize veya eczacınıza danışın.',
  'COLCRYS (kolşisin) ABD prospektüsü, FDA, rev. 12/2015',
  '[#63 K22] https://www.accessdata.fda.gov/drugsatfda_docs/label/2019/022352s022lbl.pdf · Bölüm 4 (Kontrendikasyonlar), Bölüm 7'),
 
-('K23', '{riociguat}', '{sildenafil}', 'major',
+('K23', '{riosiguat}', '{sildenafil}', 'major',
  'Riosiguat ile sildenafil birlikte kullanıldığında tansiyon tehlikeli düzeyde düşebilir. Kaynak prospektüste bu birlikte kullanım kontrendike olarak geçer. Hekiminize veya eczacınıza danışın.',
  'ADEMPAS (riosiguat) ABD prospektüsü, FDA, rev. 09/2021',
  '[#63 K23] https://www.accessdata.fda.gov/drugsatfda_docs/label/2021/204819s015lbl.pdf · Bölüm 4.3, 7.1'),
 
-('K24', '{riociguat}', '{tadalafil}', 'major',
+('K24', '{riosiguat}', '{tadalafil}', 'major',
  'Riosiguat ile tadalafil birlikte kullanıldığında tansiyon tehlikeli düzeyde düşebilir. Kaynak prospektüste bu birlikte kullanım kontrendike olarak geçer. Hekiminize veya eczacınıza danışın.',
  'ADEMPAS (riosiguat) ABD prospektüsü, FDA, rev. 09/2021',
  '[#63 K24] https://www.accessdata.fda.gov/drugsatfda_docs/label/2021/204819s015lbl.pdf · Bölüm 4.3, 7.1');

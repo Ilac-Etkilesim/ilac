@@ -2,8 +2,8 @@
 -- KAYNAKLI ETKİLEŞİM KURALLARI — İKİNCİ SET SENARYOLARI (Issue #63)
 -- =============================================================================
 -- * GELİŞTİRME Supabase projesinde, SQL Editor'de (postgres rolüyle) çalıştırılır.
---   Ön koşul: 001 + 002, gerçek TİTCK kataloğu, interaction_rules_kaynakli.sql (#53)
---   ve interaction_rules_kaynakli_2.sql (#63) uygulanmış olmalı.
+--   Ön koşul: 001 + 002, gerçek TİTCK kataloğu, etken_madde_tek_bicim.sql,
+--   interaction_rules_kaynakli.sql (#53) ve interaction_rules_kaynakli_2.sql (#63) uygulanmış olmalı.
 -- * Her şey tek transaction içinde yapılır ve sonda ROLLBACK edilir.
 -- * Test ürünleri gerçek katalogdan etken maddeye göre seçilir (GTIN sabit değil).
 -- * Sonda "İKİNCİ KURAL SETİ SENARYOLARI GEÇTİ" görünüyorsa hepsi geçmiştir.
@@ -70,12 +70,12 @@ from (values
   ('linezolid',      'linezolid'),
   ('rasajilin',      'rasajilin'),
   ('tramadol',       'tramadol'),
-  ('azatioprin',     'azathioprine'),
+  ('azatioprin',     'azatioprin'),
   ('allopurinol',    'allopurinol'),
-  ('teofilin',       'theophylline'),
+  ('teofilin',       'teofilin'),
   ('siprofloksasin', 'siprofloksasin'),
   ('sildenafil',     'sildenafil'),
-  ('riociguat',      'riociguat'),
+  ('riociguat',      'riosiguat'),
   ('pantoprazol',    'pantoprazol')
 ) as v(rol, madde);
 

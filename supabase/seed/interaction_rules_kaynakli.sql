@@ -9,7 +9,9 @@
 -- Ayrıntı ve eksik veri kuralları: docs/12, "5. İlk kaynaklı kural seti".
 --
 -- Etken maddeler katalogdan ATC koduyla bulunuyor. ATC'si boş olan kayıtlar
--- (ör. "trimethoprim") ad listesiyle ekleniyor. Bir çift, katalogdaki yazım
+-- (ör. "trimetoprim") ad listesiyle ekleniyor. Listede tek biçim (#63) öncesi adlar da
+-- duruyor, böylece dosya etken_madde_tek_bicim.sql uygulanmış ya da uygulanmamış
+-- veritabanında aynı kuralları üretir. Bir çift, katalogdaki yazım
 -- farkları kadar satır üretir (ör. "klaritromisin" ve "clarithromycin").
 --   * needs_review kayıtları (kategori adları) ve demo maddeler bağlanmaz.
 --   * Bir tarafın katalogda karşılığı yoksa o çift için satır oluşmaz;
@@ -78,7 +80,7 @@ insert into _kural (kod, a_atc, a_ad, b_atc, b_ad, severity, explanation, source
  'COLCRYS (kolşisin) ABD prospektüsü, FDA, rev. 12/2015',
  '[#53 K09] https://www.accessdata.fda.gov/drugsatfda_docs/label/2019/022352s022lbl.pdf · Bölüm 4 (Kontrendikasyonlar), Bölüm 7 Tablo 1'),
 
-('K10', '{L01BA01,L04AX03}', '{}', '{J01EE01}', '{trimethoprim}', 'major',
+('K10', '{L01BA01,L04AX03}', '{}', '{J01EE01}', '{trimethoprim,trimetoprim}', 'major',
  'Trimetoprim (sülfametoksazol-trimetoprim kombinasyonları dahil) metotreksatın kemik iliğini baskılayıcı etkisini artırabilir; ciddi ve ölümcül olabilen kan hücresi düşüklüğü bildirilmiştir. Kaynakta bu birlikte kullanımdan kaçınılması önerilir. Hekiminize veya eczacınıza danışın.',
  'BACTRIM (sülfametoksazol-trimetoprim) ABD prospektüsü, FDA, rev. 02/2025; Medsafe Prescriber Update 43(1), Mart 2022',
  '[#53 K10] https://www.accessdata.fda.gov/drugsatfda_docs/label/2025/017560s047lbl.pdf · İlaç etkileşimleri Tablo 1 (Methotrexate) · ek: https://www.medsafe.govt.nz/profs/PUArticles/March2022/Bone-marrow-suppression-methotrexate-and-trimethoprim-or-co-trimoxazole.html');
