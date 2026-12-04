@@ -1,0 +1,83 @@
+# Supabase SQL testleri CI'da (Issue #57)
+
+`supabase/tests/` altındaki SQL testleri artık yalnızca SQL Editor'de elle değil,
+`supabase/` klasörüne dokunan her PR'da GitHub Actions üzerinde otomatik çalışıyor.
+Bir migration RLS'i veya erişim yetkilerini bozarsa PR'daki **`sql-tests`** kontrolü kırmızı olur.
+
+## Nasıl çalışıyor?
+
+Workflow: `.github/workflows/supabase-sql-tests.yml`
+
+1. İş süresince yanında **boş bir PostgreSQL** konteyneri açılır (`postgres:17`).
+2. `supabase/ci/supabase_taklit.sql` çalıştırılır (aşağıya bakın).
+3. `supabase/migrations/*.sql` dosyaları **ada göre sırayla** uygulanır (001, 002, 003, 004...).
+4. `supabase/tests/*.sql` dosyalarının hepsi sırayla çalıştırılır.
+
+Her adım `psql -v ON_ERROR_STOP=1` ile çalışır: Bir migration hata verirse veya bir testteki
+`assert` başarısız olursa psql sıfırdan farklı bir kodla çıkar ve iş kırmızı olur.
+Hangi kontrolün başarısız olduğu, log'da testin kendi hata mesajıyla görünür
+(ör. `5.0b: authenticated rolünün products üzerinde yazma yetkisi olmamalı`).
+
+**CI hiçbir gerçek Supabase projesine bağlanmaz ve hiçbir anahtar kullanmaz.**
+Workflow'daki `postgres` parolası yalnızca iş bitince silinen geçici veritabanına aittir.
+
+## Taklit katmanı (`supabase_taklit.sql`) neyi taklit ediyor?
+
+Migration'lar ve testler, düz PostgreSQL'de olmayan bazı Supabase parçalarına ihtiyaç duyuyor:
+
+| Supabase'te | Taklit | Neden gerekli? |
+|---|---|---|
+| `anon`, `authenticated`, `service_role` rolleri | Aynı adlı `nologin` roller | Migration'lar bu rollere `grant`/`revoke` yapıyor, testler `set local role` ile bu rollere geçiyor |
+| `auth.users` tablosu | Yalnızca `id`, `email`, `raw_user_meta_data`, `created_at` sütunları | `profiles` tablosu buna bağlı; testler buraya test kullanıcısı ekliyor; 003 migration'ının trigger'ı `email` ve `raw_user_meta_data` okuyor |
+| `auth.uid()` | `request.jwt.claims` ayarındaki `sub` alanını döndüren fonksiyon | RLS politikaları "giriş yapan kullanıcı kim?" sorusunu bununla soruyor; testler bu ayarı `set_config` ile kendileri veriyor |
+| `public` şemasındaki varsayılan yetkiler | Yeni tablo/fonksiyon/sequence'lara `anon`, `authenticated`, `service_role` için otomatik yetki | Supabase'te yeni bir tablo bu rollere **açık** başlar; migration'lar bu yüzden `revoke` yazıyor. Taklit etmezsek, unutulmuş bir `revoke` CI'da fark edilmez |
+
+Son satır önemli: Taklit katmanında varsayılan yetkiler olmadan denendiğinde, 002'den
+`revoke all on public.product_ingredients ...` satırı silinse bile bütün testler **yeşil** kalıyordu.
+Varsayılan yetkiler taklit edildiğinde aynı hata `catalog_rls.sql` 5.0b'de yakalanıyor.
+
+### Taklit neyi kapsamıyor? (sınırlar)
+
+- Supabase Auth'un kendisi (kayıt, giriş, JWT imzası), Storage, Realtime ve Supabase'in
+  kurduğu diğer şemalar/uzantılar yok.
+- `pgcrypto` gibi uzantılar burada `public` şemasına kurulur; Supabase'te `extensions` şemasındadır.
+- PostgreSQL sürümü workflow'daki imajdan gelir; dev Supabase projesinin ana sürümüyle
+  aynı tutulmalıdır (SQL Editor'de `select version();`).
+
+Bu yüzden **yeşil CI, canlı doğrulamanın yerini tutmaz**. Yetki veya RLS değiştiren migration'lar
+dev Supabase projesinde de denenmeye devam etmeli (bkz. `docs/14`).
+
+> ⚠️ `supabase_taklit.sql` dosyasını **gerçek bir Supabase projesinde çalıştırmayın**.
+> Supabase'in kendi `auth` şemasıyla çakışır.
+
+## Yeni migration veya test eklerken
+
+- **Migration:** `supabase/migrations/` altına, mevcut adlandırmaya uygun
+  (`YYYYMMDD_NNN_aciklama.sql`) bir dosya ekleyin. Dosyalar ada göre sıralandığı için tarih ve numara,
+  uygulanma sırasını belirler.
+- **Test:** `supabase/tests/` altına `.sql` dosyası ekleyin. Mevcut testlerdeki düzeni izleyin:
+  her şey tek `begin; ... rollback;` içinde olsun, kontroller `assert` veya `raise exception`
+  ile yapılsın. Testler aynı veritabanında art arda çalıştığı için kendi verisini geride bırakmamalı.
+- Yeni bir Supabase parçasına ihtiyaç duyulursa (ör. `auth.users`'ta yeni bir sütun),
+  önce bu dosyaya eklenip tabloya not düşülmeli.
+
+## Yerelde çalıştırmak (isteğe bağlı)
+
+Docker ve `psql` istemcisi kuruluysa, repo kök klasöründe (Git Bash veya Linux/macOS terminali):
+
+```bash
+docker run -d --name sqltest -e POSTGRES_PASSWORD=postgres -p 5432:5432 postgres:17
+export PGHOST=localhost PGUSER=postgres PGPASSWORD=postgres PGDATABASE=postgres
+psql -v ON_ERROR_STOP=1 -X -q -f supabase/ci/supabase_taklit.sql
+for f in $(ls supabase/migrations/*.sql | LC_ALL=C sort); do psql -v ON_ERROR_STOP=1 -X -q -f "$f"; done
+for f in $(ls supabase/tests/*.sql | LC_ALL=C sort); do psql -v ON_ERROR_STOP=1 -X -q -f "$f"; done
+docker rm -f sqltest
+```
+
+## Not: `sql-tests` neden zorunlu kontrol (required check) değil?
+
+Workflow yalnızca `supabase/` klasörüne dokunan PR'larda çalışıyor. `dev-ve-main` ruleset'inde
+zorunlu kontrol yapılırsa, `supabase/`'e dokunmayan PR'larda bu kontrol hiç çalışmayacağı için
+GitHub onu sonsuza kadar bekler ve merge kilitlenir. Bu yüzden şimdilik zorunlu değil;
+kırmızıysa PR'ı inceleyen kişi görür. Zorunlu yapılmak istenirse workflow'daki `paths`
+filtresi kaldırılıp her PR'da çalıştırılmalı (iş kısa sürüyor).
