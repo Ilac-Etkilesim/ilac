@@ -29,7 +29,9 @@ class _AlertHistoryPageState extends State<AlertHistoryPage> {
 
   Future<void> _reload() async {
     final next = widget.service.loadHistory();
-    setState(() => _future = next);
+    setState(() {
+      _future = next;
+    });
     await next;
   }
 
