@@ -15,8 +15,9 @@ class DoseStorage {
     return 'taken_$y-$m-$d';
   }
 
-  Future<Set<int>> loadTaken(DateTime day) async {
+  Future<Set<int>> loadTaken(DateTime day, {bool refresh = false}) async {
     final prefs = await SharedPreferences.getInstance();
+    if (refresh) await prefs.reload();
     final key = dayKey(day);
     final rawList = prefs.getStringList(key);
     if (rawList == null) return <int>{};
