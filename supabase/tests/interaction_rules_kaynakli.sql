@@ -4,6 +4,8 @@
 -- * GELİŞTİRME Supabase projesinde, SQL Editor'de (postgres rolüyle) çalıştırılır.
 --   Ön koşul: 001 + 002, gerçek TİTCK kataloğu ve
 --   supabase/seed/interaction_rules_kaynakli.sql uygulanmış olmalı.
+-- * CI'da gerçek katalog yerine supabase/ci/test_katalog.sql (kurgusal ürünler)
+--   ve seed'ler testten önce yüklenir; test iki durumda da aynı kontrolleri yapar.
 -- * Her şey tek transaction içinde yapılır ve sonda ROLLBACK edilir:
 --   test kullanıcıları ve ilaç listeleri veritabanında KALMAZ.
 -- * Test ürünleri gerçek katalogdan etken maddeye göre seçilir (GTIN sabit değil).
