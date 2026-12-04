@@ -2,8 +2,8 @@
 -- confirm_dose() VE İLAÇ EKLEME/PASİF YAPMA YETKİ SENARYOLARI (Issue #64)
 -- =============================================================================
 -- * Yalnızca GELİŞTİRME Supabase projesinde, SQL Editor'de (postgres rolüyle)
---   001, 002, 004 ve 005 migration'ları uygulandıktan SONRA çalıştırılır.
---   003 uygulanmış olsa da olmasa da çalışır.
+--   001, 002 ve 005 migration'ları uygulandıktan SONRA çalıştırılır.
+--   003 ve 004 uygulanmış olsa da olmasa da çalışır (ikisine de bağımlı değil).
 -- * Diğer test dosyalarından bağımsızdır; ayrı ayrı çalıştırılabilir.
 -- * Her şey tek transaction içinde yapılır ve sonda ROLLBACK edilir:
 --   veritabanında hiçbir test kullanıcısı / veri KALMAZ.
@@ -29,7 +29,11 @@ insert into auth.users (id, email) values
 insert into public.profiles (id, display_name) values
   ('00000000-0000-4000-8000-0000000064a1', 'TEST Doz Hasta A'),
   ('00000000-0000-4000-8000-0000000064b1', 'TEST Doz Hasta B'),
-  ('00000000-0000-4000-8000-0000000064c1', 'TEST Doz Yakın');
+  ('00000000-0000-4000-8000-0000000064c1', 'TEST Doz Yakın')
+-- 003_profile_on_signup.sql uygulanmışsa auth.users insert'i profiles satırını
+-- trigger ile zaten açıyor; uygulanmamışsa satırı burada açıyoruz. İki durumda
+-- da çalışsın diye çakışmada yalnızca adı sabitliyoruz (rls_scenarios.sql ile aynı).
+on conflict (id) do update set display_name = excluded.display_name;
 
 insert into public.caregiver_links (patient_id, caregiver_id, status) values
   ('00000000-0000-4000-8000-0000000064a1', '00000000-0000-4000-8000-0000000064c1', 'active');
