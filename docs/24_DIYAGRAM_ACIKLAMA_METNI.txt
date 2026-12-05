@@ -64,5 +64,5 @@ sprintte buna gerçek Auth, Supabase senkronizasyonu ve FCM eklenecek."
 ====================================================================
 KAYNAK
 ====================================================================
-Mermaid kodu: docs/16_SINIF_VE_SIRALAMA_DIYAGRAMLARI.md
+Mermaid kodu: docs/23_SINIF_VE_SIRALAMA_DIYAGRAMLARI.md
 Görsel sayfa: https://claude.ai/code/artifact/3690c887-be7d-402f-a34d-03a544812864
