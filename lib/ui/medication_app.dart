@@ -1,7 +1,9 @@
 import 'package:flutter/material.dart';
 import '../core/gs1_parser.dart';
+import '../models/risk_result.dart';
 import '../services/auth_service.dart';
 import '../services/catalog_service.dart';
+import '../services/risk_service.dart';
 import 'caregiver_page.dart';
 import 'login_page.dart';
 import 'patient_page.dart';
@@ -18,12 +20,14 @@ class MedicationApp extends StatelessWidget {
     this.home,
     this.authService = const AuthService(),
     this.catalogService = const CatalogService(),
+    this.riskService = const RiskService(),
   });
 
   /// Test veya özel durumlar için başlangıç ekranı override'ı.
   final Widget? home;
   final AuthService authService;
   final CatalogService catalogService;
+  final RiskService riskService;
 
   @override
   Widget build(BuildContext context) {
@@ -34,9 +38,17 @@ class MedicationApp extends StatelessWidget {
     // 4. Supabase yapılandırılmış ama oturum yoksa -> LoginPage().
     final Widget initialScreen = home ??
         (!AuthService.isConfigured
-            ? HomeShell(isDemoMode: true, catalogService: catalogService)
+            ? HomeShell(
+                isDemoMode: true,
+                catalogService: catalogService,
+                riskService: riskService,
+              )
             : (authService.isAuthenticated
-                ? HomeShell(isDemoMode: false, catalogService: catalogService)
+                ? HomeShell(
+                    isDemoMode: false,
+                    catalogService: catalogService,
+                    riskService: riskService,
+                  )
                 : const LoginPage()));
 
     return MaterialApp(
@@ -77,11 +89,13 @@ class HomeShell extends StatefulWidget {
     this.isDemoMode = true,
     this.authService = const AuthService(),
     this.catalogService = const CatalogService(),
+    this.riskService = const RiskService(),
   });
 
   final bool isDemoMode;
   final AuthService authService;
   final CatalogService catalogService;
+  final RiskService riskService;
 
   @override
   State<HomeShell> createState() => _HomeShellState();
@@ -109,9 +123,20 @@ class _HomeShellState extends State<HomeShell> {
     }
     if (!mounted) return;
 
+    // Etkileşim kontrolü yalnızca katalogda karşılığı bulunan bir ürün için
+    // anlamlıdır (Issue #54). Ürün bulunamadıysa ya da katalog sorgulanamadıysa
+    // sunucuya sorulacak bir ürün yok; risk kartı gösterilmez.
+    RiskResult? risk;
+    if (lookupResult.status == CatalogStatus.bulundu ||
+        lookupResult.status == CatalogStatus.degerlendirilmedi) {
+      risk = await widget.riskService.checkGtin(lookupResult.gtin);
+      if (!mounted) return;
+    }
+
     await ScanResultSheet.show(
       context,
       result: lookupResult,
+      risk: risk,
       onRetry: lookupResult.status == CatalogStatus.sorgulanamadi ? _scan : null,
     );
   }
