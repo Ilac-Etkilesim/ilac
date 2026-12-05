@@ -7,6 +7,7 @@ import 'login_page.dart';
 import 'patient_page.dart';
 import 'scan_result_sheet.dart';
 import 'scanner_page.dart';
+import '../services/notification_service.dart';
 
 const kBlue = Color(0xFF2469CE);
 const kNavy = Color(0xFF19345E);
@@ -89,6 +90,37 @@ class HomeShell extends StatefulWidget {
 
 class _HomeShellState extends State<HomeShell> {
   int selectedIndex = 0;
+  @override
+  void initState() {
+    super.initState();
+
+    NotificationService.instance.selectedDoseId
+        .addListener(_onNotificationTap);
+
+    if (NotificationService.instance.selectedDoseId.value != null) {
+      selectedIndex = 0;
+    }
+  }
+
+  void _onNotificationTap() {
+    if (!mounted) return;
+
+    if (NotificationService.instance.selectedDoseId.value == null) {
+      return;
+    }
+
+    setState(() {
+      selectedIndex = 0;
+    });
+  }
+
+  @override
+  void dispose() {
+    NotificationService.instance.selectedDoseId
+        .removeListener(_onNotificationTap);
+
+    super.dispose();
+  }
 
   Future<void> _scan() async {
     final code = await Navigator.of(context).push<String?>(
@@ -143,15 +175,54 @@ class _HomeShellState extends State<HomeShell> {
       ),
     );
 
+
     if (confirmed == true && mounted) {
+      final userId = widget.authService.currentUser?.id;
+
+      try {
+        if (userId != null) {
+          await NotificationService.instance
+              .clearUserReminders(userId);
+        }
+      } catch (e) {
+        debugPrint('Hatırlatmalar temizlenemedi: $e');
+
+        if (!mounted) return;
+
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(
+            content: Text(
+              'Hatırlatmalar temizlenemedi. '
+                  'Lütfen tekrar deneyiniz.',
+            ),
+          ),
+        );
+
+        return;
+      }
+
       await widget.authService.signOut();
+
       if (!mounted) return;
+
+      if (widget.authService.isAuthenticated) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(
+            content: Text(
+              'Oturum kapatılamadı. Lütfen tekrar deneyiniz.',
+            ),
+          ),
+        );
+
+        return;
+      }
 
       Navigator.of(context).pushAndRemoveUntil(
         MaterialPageRoute(builder: (_) => const LoginPage()),
-        (route) => false,
+            (route) => false,
       );
     }
+
   }
 
   @override

@@ -5,7 +5,8 @@ import 'dart:convert';
 import 'package:flutter/widgets.dart';
 
 import 'dose_storage.dart';
-
+import 'reminder_planner.dart';
+import 'reminder_storage.dart';
 /// Sprint 0: Yalnızca anlık, test amaçlı yerel bildirim.
 /// Planlı hatırlatma ve FCM bu sürümde yoktur.
 
@@ -35,7 +36,10 @@ enum DailyReminderResult {
 
 class NotificationService {
   NotificationService._();
+
   static final NotificationService instance = NotificationService._();
+  final ValueNotifier<int?> selectedDoseId = ValueNotifier<int?>(null);
+
   static const _dailyReminderOffset = 1000;
   static const _snoozeOffset = 10000;
 
@@ -51,7 +55,29 @@ class NotificationService {
   final FlutterLocalNotificationsPlugin _plugin =
       FlutterLocalNotificationsPlugin();
   bool _initialized = false;
+  void _handleNotificationTap(NotificationResponse response) {
+    if (response.actionId == 'snooze_10') {
+      notificationTapBackground(response);
+      return;
+    }
 
+    final payload = response.payload;
+    if (payload == null) return;
+
+    try {
+      final data = jsonDecode(payload);
+
+      if (data is! Map<String, dynamic>) return;
+
+      final id = data['id'];
+
+      if (id is! int || id <= _dailyReminderOffset) return;
+
+      selectedDoseId.value = id - _dailyReminderOffset;
+    } catch (e) {
+      debugPrint('Bildirim verisi okunamadı: $e');
+    }
+  }
   Future<void> _prepare() async {
     if (_initialized) return;
     tzdata.initializeTimeZones();
@@ -61,8 +87,8 @@ class NotificationService {
         android: AndroidInitializationSettings('@mipmap/ic_launcher'),
         iOS: DarwinInitializationSettings(),
       ),
- onDidReceiveNotificationResponse: notificationTapBackground,
-  onDidReceiveBackgroundNotificationResponse: notificationTapBackground,
+      onDidReceiveNotificationResponse: _handleNotificationTap,
+      onDidReceiveBackgroundNotificationResponse: notificationTapBackground,
     );
     _initialized = true;
   }
@@ -70,6 +96,20 @@ class NotificationService {
   /// İzin verilmişse (veya platformda gerekmiyorsa) bildirimi gösterir ve `true` döner.
   /// Kullanıcı izni reddettiyse bildirim göstermeden `false` döner — çağıran taraf
   /// bunu kullanıcıya açıkça bildirmelidir, "gönderildi" gibi yanıltıcı mesaj vermemelidir.
+  Future<void> initialize() async {
+    await _prepare();
+
+    final launchDetails =
+    await _plugin.getNotificationAppLaunchDetails();
+
+    if (launchDetails?.didNotificationLaunchApp == true) {
+      final response = launchDetails?.notificationResponse;
+
+      if (response != null) {
+        _handleNotificationTap(response);
+      }
+    }
+  }
   Future<bool> showTestNotification() async {
     await _prepare();
 
@@ -104,6 +144,117 @@ class NotificationService {
       ),
     );
     return true;
+  }
+
+
+  Future<Map<int, DailyReminderResult>> syncUserReminders({
+    required String userId,
+    required List<ReminderDose> doses,
+  }) async {
+    if (userId.trim().isEmpty) {
+      throw ArgumentError('Kullanıcı kimliği boş olamaz.');
+    }
+
+    final storage = ReminderStorage.instance;
+
+    final previousIds =
+    await storage.loadManagedDoseIds(userId);
+
+    final currentIds = {
+      for (final dose in doses)
+        if (dose.isActive) dose.id,
+    };
+
+    await storage.saveManagedDoseIds(
+      userId,
+      {...previousIds, ...currentIds},
+    );
+
+    final results = await syncReminders(
+      doses: doses,
+      managedDoseIds: previousIds,
+    );
+
+    await storage.saveManagedDoseIds(
+      userId,
+      currentIds,
+    );
+
+    return results;
+  }
+
+  Future<void> clearUserReminders(String userId) async {
+    if (userId.trim().isEmpty) {
+      throw ArgumentError('Kullanıcı kimliği boş olamaz.');
+    }
+
+    final storage = ReminderStorage.instance;
+
+    final doseIds =
+    await storage.loadManagedDoseIds(userId);
+
+    for (final doseId in doseIds) {
+      await cancelMedication(dailyReminderId(doseId));
+    }
+
+    await storage.clearManagedDoseIds(userId);
+
+    selectedDoseId.value = null;
+  }
+
+  Future<Map<int, DailyReminderResult>> syncReminders({
+    required List<ReminderDose> doses,
+    required Set<int> managedDoseIds,
+  }) async {
+    await _prepare();
+
+    final allDoseIds = {
+      ...managedDoseIds,
+      ...doses.map((dose) => dose.id),
+    };
+
+    final existing = await pendingReminderTimes(
+      allDoseIds.map(dailyReminderId).toSet(),
+    );
+
+    final plan = ReminderPlanner.createPlan(
+      doses: doses,
+      existingReminders: {
+        for (final entry in existing.entries)
+          entry.key - _dailyReminderOffset: entry.value,
+      },
+    );
+
+    final results = <int, DailyReminderResult>{};
+
+    final activeIds = {
+      for (final dose in doses)
+        if (dose.isActive) dose.id,
+    };
+
+    final idsToCancel = {
+      ...plan.toCancel,
+      ...allDoseIds.where((id) => !activeIds.contains(id)),
+    };
+
+    for (final id in idsToCancel) {
+      await cancelMedication(dailyReminderId(id));
+    }
+
+    for (final dose in plan.toSchedule) {
+      final notificationId = dailyReminderId(dose.id);
+
+      await cancelSnooze(notificationId);
+
+      results[dose.id] = await scheduleDailyMedication(
+        id: notificationId,
+        medicationName: '',
+        hour: dose.hour,
+        minute: dose.minute,
+      );
+    }
+
+    return results;
   }
 
   Future<Map<int, String?>> pendingReminderTimes(Set<int> ids) async {
@@ -183,9 +334,10 @@ class NotificationService {
     await _plugin.zonedSchedule(
       id: id,
       title: 'DEMO - İlaç hatırlatıcı',
-    body:
-    'DEMO: İlaç hatırlatma saatiniz geldi.'
-    ' Gerçek ilaç planı değildir.',
+      body:
+      'DEMO: Saat ${hour.toString().padLeft(2, '0')}:'
+          '${minute.toString().padLeft(2, '0')} için ilaç hatırlatma vaktiniz geldi.'
+          ' Gerçek ilaç planı değildir.',
       scheduledDate: scheduledDate,
       notificationDetails: const NotificationDetails(
         
@@ -244,9 +396,10 @@ Future<void> snoozeMedication({
   await _plugin.zonedSchedule(
     id: id + _snoozeOffset,
     title: 'Ertelenen ilaç hatırlatması',
-   body:
-    'DEMO: Ertelenen hatırlatma saatiniz geldi.'
-    ' Gerçek ilaç planı değildir.',
+    body:
+    'DEMO: Saat ${scheduledDate.hour.toString().padLeft(2, '0')}:'
+        '${scheduledDate.minute.toString().padLeft(2, '0')} için ertelenen hatırlatma vaktiniz geldi.'
+        ' Gerçek ilaç planı değildir.',
     scheduledDate: scheduledDate,
     notificationDetails: const NotificationDetails(
       android: AndroidNotificationDetails(

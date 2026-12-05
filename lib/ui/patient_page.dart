@@ -49,13 +49,77 @@ class _PatientPageState extends State<PatientPage> {
     DemoDose(4, 'Örnek İlaç A', '1 tablet · demo', '20:00', 'Akşam'),
   ];
   bool sending = false;
+  final Map<int, GlobalKey> _doseKeys = {};
+  int? _highlightedDoseId;
+
 
   @override
   void initState() {
     super.initState();
+
+    for (final dose in doses) {
+      _doseKeys[dose.id] = GlobalKey();
+    }
+
+    NotificationService.instance.selectedDoseId
+        .addListener(_onNotificationTap);
+
     _loadDoses();
     _loadReminders();
+
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted) {
+        _onNotificationTap();
+      }
+    });
   }
+
+  void _onNotificationTap() {
+    if (!mounted) return;
+
+    final notifier = NotificationService.instance.selectedDoseId;
+    final doseId = notifier.value;
+
+    if (doseId == null) return;
+
+    if (!_doseKeys.containsKey(doseId)) {
+      notifier.value = null;
+      return;
+    }
+
+    setState(() {
+      _highlightedDoseId = doseId;
+    });
+
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted || notifier.value != doseId) return;
+
+      final cardContext = _doseKeys[doseId]?.currentContext;
+
+      if (cardContext != null) {
+        Scrollable.ensureVisible(
+          cardContext,
+          duration: const Duration(milliseconds: 500),
+          curve: Curves.easeInOut,
+          alignment: 0.2,
+        );
+      }
+
+      if (notifier.value == doseId) {
+        notifier.value = null;
+      }
+    });
+  }
+
+  @override
+  void dispose() {
+    NotificationService.instance.selectedDoseId
+        .removeListener(_onNotificationTap);
+
+    super.dispose();
+  }
+
+
 
   Future<void> _loadDoses() async {
     final takenIds = await _doseStorage.loadTaken(DateTime.now());
@@ -181,6 +245,8 @@ class _PatientPageState extends State<PatientPage> {
     }
   }
 
+
+
   Future<void> _testNotification() async {
     setState(() => sending = true);
     try {
@@ -266,6 +332,16 @@ class _PatientPageState extends State<PatientPage> {
                   .where((d) => d.period == period)
                   .map(
                     (dose) => Card(
+                      key: _doseKeys[dose.id],
+                      shape: RoundedRectangleBorder(
+                        borderRadius: BorderRadius.circular(20),
+                        side: BorderSide(
+                          color: _highlightedDoseId == dose.id
+                              ? kBlue
+                              : const Color(0xFFE1E9F3),
+                          width: _highlightedDoseId == dose.id ? 2.5 : 1,
+                        ),
+                      ),
                       child: Padding(
                         padding: const EdgeInsets.all(16),
                         child: Row(
@@ -379,7 +455,9 @@ class _PatientPageState extends State<PatientPage> {
           onPressed: sending ? null : _testNotification,
           icon: const Icon(Icons.notifications_active_outlined),
           label: const Text('Telefonuma deneme bildirimi gönder'),
+
         ),
+
         const SizedBox(height: 12),
         const Text(
           'Not: Doz onayları yalnızca bu cihazda tutulur, gerçek kayıt/senkronizasyon ve yakına bildirim yoktur.',
