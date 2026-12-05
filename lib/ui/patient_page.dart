@@ -1,27 +1,103 @@
 import 'package:flutter/material.dart';
+import '../models/patient_medication.dart';
 import '../services/dose_storage.dart';
+import '../services/medication_service.dart';
 import '../services/notification_service.dart';
 import 'medication_app.dart';
 
-class DemoDose {
-  DemoDose(
-    this.id,
-    this.label,
-    this.dose,
-    this.time,
-    this.period, {
+/// Ekranın hangi veriyle çalıştığı.
+enum PatientDataMode {
+  /// Liste henüz okunmadı.
+  yukleniyor,
+
+  /// Supabase yapılandırılmamış veya oturum yok; temsili liste gösteriliyor.
+  demo,
+
+  /// Liste hastanın sunucudaki kaydından geldi.
+  sunucu,
+
+  /// Sunucuya gidildi ama liste alınamadı. DEMO'ya düşülmez.
+  hata,
+}
+
+/// Ekranda gösterilen tek doz satırı.
+///
+/// Hem DEMO hem sunucu kaydı bu modele dönüşür, böylece arayüz tek bir
+/// listeyle çalışır.
+class DoseItem {
+  DoseItem({
+    required this.localId,
+    required this.label,
+    required this.dose,
+    required this.time,
+    this.medicationId,
+    this.isDemo = false,
     this.taken = false,
+    this.serverConfirmed = false,
   });
-  final int id;
+
+  /// Cihazdaki doz kaydı ve hatırlatma kimliği için kullanılan kararlı sayı.
+  /// Sunucu kayıtlarında [PatientMedication.reminderId] değeridir.
+  final int localId;
+
   final String label;
   final String dose;
+
+  /// `HH:mm`.
   final String time;
-  final String period;
+
+  /// `patient_medications.id`. DEMO satırlarında null'dur.
+  final String? medicationId;
+
+  /// Katalog kaydı DEMO ürün olarak işaretliyse true.
+  final bool isDemo;
+
+  /// Bu cihazda alındı olarak işaretlendi mi.
   bool taken;
+
+  /// Sunucudaki `confirm_dose` çağrısı başarılı oldu mu.
+  /// DEMO satırlarında her zaman false kalır.
+  bool serverConfirmed;
+
+  /// Kayıt sunucudan geldiyse true.
+  bool get sunucudan => medicationId != null;
+
+  /// Saatten türetilen gün bölümü. Bozuk saat "Sabah" sayılır.
+  String get period {
+    final hour = int.tryParse(time.split(':').first) ?? 0;
+    if (hour < 12) return 'Sabah';
+    if (hour < 18) return 'Öğle';
+    return 'Akşam';
+  }
+
+  /// Sunucu kaydından ekran satırı üretir.
+  ///
+  /// Ürün adı okunamadıysa GTIN gösterilir; "ürün adı yok" demek "ilaç yok"
+  /// değildir.
+  factory DoseItem.fromMedication(PatientMedication medication) {
+    final name = medication.productName?.trim();
+    final label = (name == null || name.isEmpty)
+        ? 'GTIN ${medication.productGtin}'
+        : name;
+    final dose = medication.doseLabel.trim();
+    return DoseItem(
+      localId: medication.reminderId,
+      label: label,
+      dose: dose.isEmpty ? 'Doz bilgisi girilmemiş' : dose,
+      time: medication.scheduledTime,
+      medicationId: medication.id,
+      isDemo: medication.isDemo,
+    );
+  }
 }
 
 class PatientPage extends StatefulWidget {
-  const PatientPage({super.key});
+  const PatientPage({
+    super.key,
+    this.medicationService = const MedicationService(),
+  });
+
+  final MedicationService medicationService;
 
   @override
   State<PatientPage> createState() => _PatientPageState();
@@ -29,46 +105,119 @@ class PatientPage extends StatefulWidget {
 
 class _PatientPageState extends State<PatientPage> {
   final DoseStorage _doseStorage = const DoseStorage();
-  bool _loading = true;
+
+  PatientDataMode _mode = PatientDataMode.yukleniyor;
+  List<DoseItem> doses = <DoseItem>[];
+  String? _hataMesaji;
+
   bool _loadingReminders = true;
   Map<int, String?>? _pendingReminderTimes;
+  bool sending = false;
 
-  int _reminderId(DemoDose dose) =>
-      NotificationService.dailyReminderId(dose.id);
+  /// DEMO modunda gösterilen temsili liste.
+  static List<DoseItem> demoDoses() => <DoseItem>[
+        DoseItem(
+          localId: 1,
+          label: 'Örnek İlaç A',
+          dose: '1 tablet · demo',
+          time: '08:00',
+          isDemo: true,
+        ),
+        DoseItem(
+          localId: 2,
+          label: 'Örnek İlaç B',
+          dose: '1 tablet · demo',
+          time: '09:00',
+          isDemo: true,
+        ),
+        DoseItem(
+          localId: 3,
+          label: 'Örnek İlaç C',
+          dose: '1 tablet · demo',
+          time: '13:00',
+          isDemo: true,
+        ),
+        DoseItem(
+          localId: 4,
+          label: 'Örnek İlaç A',
+          dose: '1 tablet · demo',
+          time: '20:00',
+          isDemo: true,
+        ),
+      ];
 
-  bool? _hasReminder(DemoDose dose) =>
+  int _reminderId(DoseItem dose) =>
+      NotificationService.dailyReminderId(dose.localId);
+
+  bool? _hasReminder(DoseItem dose) =>
       _pendingReminderTimes?.containsKey(_reminderId(dose));
 
-  String _reminderTime(DemoDose dose) =>
+  String _reminderTime(DoseItem dose) =>
       _pendingReminderTimes?[_reminderId(dose)] ?? dose.time;
-
-  final doses = [
-    DemoDose(1, 'Örnek İlaç A', '1 tablet · demo', '08:00', 'Sabah'),
-    DemoDose(2, 'Örnek İlaç B', '1 tablet · demo', '09:00', 'Sabah'),
-    DemoDose(3, 'Örnek İlaç C', '1 tablet · demo', '13:00', 'Öğle'),
-    DemoDose(4, 'Örnek İlaç A', '1 tablet · demo', '20:00', 'Akşam'),
-  ];
-  bool sending = false;
 
   @override
   void initState() {
     super.initState();
+    // Oturum yoksa DEMO listesi ilk karede hazır olsun; boş ekran görünmesin.
+    if (!widget.medicationService.sunucuyaHazir) {
+      doses = demoDoses();
+      _mode = PatientDataMode.demo;
+    }
     _loadDoses();
-    _loadReminders();
   }
 
+  /// Listeyi belirler: oturum varsa sunucudan, yoksa DEMO.
+  ///
+  /// Sunucu hatasında sessizce DEMO'ya düşülmez; kullanıcıya listenin
+  /// alınamadığı söylenir.
   Future<void> _loadDoses() async {
+    setState(() {
+      // Elde gösterilecek satır varsa "Yükleniyor" yazısı araya girmesin.
+      if (doses.isEmpty) _mode = PatientDataMode.yukleniyor;
+      _hataMesaji = null;
+    });
+
+    List<DoseItem> yeniListe;
+    PatientDataMode yeniMod;
+    String? mesaj;
+
+    if (!widget.medicationService.sunucuyaHazir) {
+      yeniListe = demoDoses();
+      yeniMod = PatientDataMode.demo;
+    } else {
+      final sonuc = await widget.medicationService.listMedications();
+      if (sonuc.basarili) {
+        yeniListe = sonuc.items.map(DoseItem.fromMedication).toList();
+        yeniMod = PatientDataMode.sunucu;
+      } else {
+        yeniListe = <DoseItem>[];
+        yeniMod = PatientDataMode.hata;
+        mesaj = sonuc.message ?? 'İlaç listesi getirilemedi.';
+      }
+    }
+
+    // Bugün onaylanmış dozlar cihazda tutulur. Sunucu modunda bu kayda
+    // yalnızca `confirm_dose` başarılı olduktan sonra yazılır.
     final takenIds = await _doseStorage.loadTaken(DateTime.now());
+    for (final dose in yeniListe) {
+      final onayli = takenIds.contains(dose.localId);
+      dose.taken = onayli;
+      dose.serverConfirmed = onayli && dose.sunucudan;
+    }
+
     if (!mounted) return;
     setState(() {
-      for (final dose in doses) {
-        dose.taken = takenIds.contains(dose.id);
-      }
-      _loading = false;
+      doses = yeniListe;
+      _mode = yeniMod;
+      _hataMesaji = mesaj;
     });
+
+    await _loadReminders();
   }
 
   Future<void> _loadReminders() async {
+    if (!mounted) return;
+    setState(() => _loadingReminders = true);
     try {
       final times = await NotificationService.instance.pendingReminderTimes(
         doses.map(_reminderId).toSet(),
@@ -82,24 +231,71 @@ class _PatientPageState extends State<PatientPage> {
     }
   }
 
-  Future<void> _toggleDose(DemoDose dose) async {
+  Future<void> _saveTakenLocally() async {
+    final takenIds = doses.where((d) => d.taken).map((d) => d.localId).toSet();
+    await _doseStorage.saveTaken(DateTime.now(), takenIds);
+  }
+
+  void _showMessage(String message) {
+    if (!mounted) return;
+    ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(message)));
+  }
+
+  /// DEMO satırında alındı/geri al. Yalnızca cihazda tutulur.
+  Future<void> _toggleDemoDose(DoseItem dose) async {
     final taken = !dose.taken;
     setState(() => dose.taken = taken);
-    final takenIds = doses.where((d) => d.taken).map((d) => d.id).toSet();
-    await _doseStorage.saveTaken(DateTime.now(), takenIds);
+    await _saveTakenLocally();
     if (!taken) return;
 
     try {
       await NotificationService.instance.cancelSnooze(_reminderId(dose));
     } catch (error) {
-      if (!mounted) return;
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(content: Text('Ertelenen hatırlatma iptal edilemedi.')),
-      );
+      debugPrint('Ertelenen hatırlatma iptal edilemedi: $error');
+      _showMessage('Ertelenen hatırlatma iptal edilemedi.');
     }
   }
 
-  Future<void> _scheduleReminder(DemoDose dose) async {
+  /// Sunucu satırında "İçtim". Önce sunucuya yazılır; yazılamazsa satır
+  /// onaylanmamış kalır ve kullanıcıya nedeni söylenir.
+  ///
+  /// `dose_events` yalnızca ekleme kabul ettiği için onayın geri alınması
+  /// yoktur; onaylanan satırın düğmesi kapanır.
+  Future<void> _confirmServerDose(DoseItem dose) async {
+    if (dose.serverConfirmed || sending) return;
+    setState(() => sending = true);
+
+    try {
+      final sonuc =
+          await widget.medicationService.confirmDose(dose.medicationId!);
+
+      if (!mounted) return;
+
+      if (!sonuc.basarili) {
+        _showMessage(sonuc.message ??
+            'Doz onayı sunucuya gönderilemedi; alımı onaylanmadı.');
+        return;
+      }
+
+      setState(() {
+        dose.taken = true;
+        dose.serverConfirmed = true;
+      });
+      await _saveTakenLocally();
+
+      try {
+        await NotificationService.instance.cancelSnooze(_reminderId(dose));
+      } catch (error) {
+        debugPrint('Ertelenen hatırlatma iptal edilemedi: $error');
+      }
+
+      _showMessage('${dose.label} için doz onayı sunucuya kaydedildi.');
+    } finally {
+      if (mounted) setState(() => sending = false);
+    }
+  }
+
+  Future<void> _scheduleReminder(DoseItem dose) async {
     setState(() => sending = true);
 
     try {
@@ -107,8 +303,8 @@ class _PatientPageState extends State<PatientPage> {
       final selectedTime = await showTimePicker(
         context: context,
         initialTime: TimeOfDay(
-          hour: int.parse(parts[0]),
-          minute: int.parse(parts[1]),
+          hour: int.tryParse(parts.first) ?? 8,
+          minute: parts.length > 1 ? (int.tryParse(parts[1]) ?? 0) : 0,
         ),
         helpText: 'Hatırlatma saati',
       );
@@ -158,7 +354,7 @@ class _PatientPageState extends State<PatientPage> {
     }
   }
 
-  Future<void> _cancelReminder(DemoDose dose) async {
+  Future<void> _cancelReminder(DoseItem dose) async {
     setState(() => sending = true);
 
     try {
@@ -205,187 +401,295 @@ class _PatientPageState extends State<PatientPage> {
     }
   }
 
+  /// Başlığın altındaki açıklama satırı.
+  String get _altBaslik => switch (_mode) {
+        PatientDataMode.yukleniyor => 'İlaç listeniz getiriliyor...',
+        PatientDataMode.demo =>
+          'Aşağıdaki kayıtlar örnektir, gerçek hasta verisi değildir.',
+        PatientDataMode.sunucu =>
+          'Bu liste sunucudaki kaydınızdan geldi.',
+        PatientDataMode.hata => 'İlaç listesi getirilemedi.',
+      };
+
+  /// Sayfanın altındaki sınır notu. Her modda farklı.
+  String get _altNot => switch (_mode) {
+        PatientDataMode.sunucu =>
+          'Not: Doz onayları sunucuya yazılır. Yakına bildirim gönderimi '
+              'henüz yoktur.',
+        PatientDataMode.hata =>
+          'Not: Liste alınamadığı için hiçbir doz durumu gösterilmiyor. '
+              'Bu, ilacınız yok anlamına gelmez.',
+        _ => 'Not: DEMO modunda doz onayları yalnızca bu cihazda tutulur, '
+            'sunucuya yazılmaz ve yakına bildirim gönderilmez.',
+      };
+
   @override
   Widget build(BuildContext context) {
     final taken = doses.where((d) => d.taken).length;
-    return ListView(
-      padding: const EdgeInsets.fromLTRB(20, 10, 20, 104),
-      children: [
-        Text(
-          'Bugünün ilaçları',
-          style: Theme.of(context).textTheme.headlineSmall,
-        ),
-        const SizedBox(height: 6),
-        const Text(
-          'Aşağıdaki kayıtlar örnektir, gerçek hasta verisi değildir.',
-          style: TextStyle(color: Color(0xFF526783), fontSize: 15),
-        ),
-        const SizedBox(height: 18),
-        if (_loading)
-          const Padding(
-            padding: EdgeInsets.symmetric(vertical: 8),
-            child: Center(
-              child: Text(
-                'Yükleniyor...',
-                style: TextStyle(color: Color(0xFF526783)),
-              ),
-            ),
+    final gosterilecekBolumler = ['Sabah', 'Öğle', 'Akşam']
+        .where((p) => doses.any((d) => d.period == p))
+        .toList();
+
+    return RefreshIndicator(
+      onRefresh: _loadDoses,
+      child: ListView(
+        padding: const EdgeInsets.fromLTRB(20, 10, 20, 104),
+        children: [
+          Text(
+            'Bugünün ilaçları',
+            style: Theme.of(context).textTheme.headlineSmall,
           ),
-        Card(
-          child: Padding(
-            padding: const EdgeInsets.all(18),
-            child: Row(
-              children: [
-                const Icon(Icons.today_outlined, color: kBlue, size: 32),
-                const SizedBox(width: 12),
-                Expanded(
-                  child: Text(
-                    'Bugün $taken / ${doses.length} doz onaylandı',
-                    style: const TextStyle(
-                      fontWeight: FontWeight.w800,
-                      fontSize: 18,
-                    ),
-                  ),
-                ),
-              ],
-            ),
+          const SizedBox(height: 6),
+          Text(
+            _altBaslik,
+            style: const TextStyle(color: Color(0xFF526783), fontSize: 15),
           ),
-        ),
-        ...['Sabah', 'Öğle', 'Akşam'].map(
-          (period) => Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Padding(
-                padding: const EdgeInsets.fromLTRB(4, 18, 0, 10),
+          const SizedBox(height: 18),
+          if (_mode == PatientDataMode.yukleniyor)
+            const Padding(
+              padding: EdgeInsets.symmetric(vertical: 8),
+              child: Center(
                 child: Text(
-                  period,
-                  style: Theme.of(context).textTheme.titleLarge,
+                  'Yükleniyor...',
+                  style: TextStyle(color: Color(0xFF526783)),
                 ),
               ),
-              ...doses
-                  .where((d) => d.period == period)
-                  .map(
-                    (dose) => Card(
-                      child: Padding(
-                        padding: const EdgeInsets.all(16),
-                        child: Row(
-                          children: [
-                            Container(
-                              decoration: BoxDecoration(
-                                color: dose.taken
-                                    ? const Color(0xFFE2F5EB)
-                                    : const Color(0xFFEAF2FD),
-                                borderRadius: BorderRadius.circular(12),
-                              ),
-                              width: 53,
-                              height: 53,
-                              child: Icon(
-                                dose.taken
-                                    ? Icons.check_circle
-                                    : Icons.medication,
-                                color: dose.taken
-                                    ? const Color(0xFF14794D)
-                                    : kBlue,
-                                size: 30,
-                              ),
-                            ),
-                            const SizedBox(width: 12),
-                            Expanded(
-                              child: Column(
-                                crossAxisAlignment: CrossAxisAlignment.start,
-                                children: [
-                                  Text(
-                                    dose.label,
-                                    style: const TextStyle(
-                                      fontSize: 17,
-                                      fontWeight: FontWeight.w700,
-                                    ),
-                                  ),
-                                  Text(
-                                    'Doz saati: ${dose.time} · ${dose.dose}',
-                                    style: const TextStyle(fontSize: 14),
-                                  ),
-                                  if (_hasReminder(dose) == true)
-                                    Text(
-                                      'Hatırlatma: ${_reminderTime(dose)}',
-                                      style: const TextStyle(fontSize: 13),
-                                    ),
-                                  Text(
-                                    dose.taken
-                                        ? 'Alındı olarak işaretlendi (demo)'
-                                        : 'Onay bekliyor (demo)',
-                                    style: const TextStyle(
-                                      fontSize: 13,
-                                      color: Color(0xFF526783),
-                                    ),
-                                  ),
-                                ],
-                              ),
-                            ),
-                            const SizedBox(width: 8),
-                            PopupMenuButton<String>(
-                              enabled: !sending && !_loadingReminders,
-                              icon: Icon(
-                                _hasReminder(dose) == true
-                                    ? Icons.notifications
-                                    : Icons.notifications_outlined,
-                              ),
-                              tooltip: _hasReminder(dose) == true
-                                  ? 'Hatırlatma kurulu'
-                                  : 'İlaç hatırlatması',
-                              onSelected: (value) async {
-                                if (value == 'schedule') {
-                                  await _scheduleReminder(dose);
-                                } else if (value == 'cancel') {
-                                  await _cancelReminder(dose);
-                                }
-                              },
-                              itemBuilder: (context) {
-                                final scheduled = _hasReminder(dose);
-                                return [
-                                  PopupMenuItem(
-                                    value: 'schedule',
-                                    child: Text(
-                                      scheduled == true
-                                          ? 'Hatırlatma saatini değiştir'
-                                          : 'Hatırlatma kur',
-                                    ),
-                                  ),
-                                  if (scheduled != false)
-                                    const PopupMenuItem(
-                                      value: 'cancel',
-                                      child: Text('Hatırlatmayı iptal et'),
-                                    ),
-                                ];
-                              },
-                            ),
-                            SizedBox(
-                              height: 50,
-                              child: FilledButton.tonal(
-                                onPressed: () => _toggleDose(dose),
-                                child: Text(dose.taken ? 'Geri al' : 'İçtim'),
-                              ),
-                            ),
-                          ],
+            ),
+          if (_mode == PatientDataMode.hata) _hataKarti(),
+          if (_mode == PatientDataMode.sunucu && doses.isEmpty) _bosListeKarti(),
+          if (doses.isNotEmpty)
+            Card(
+              child: Padding(
+                padding: const EdgeInsets.all(18),
+                child: Row(
+                  children: [
+                    const Icon(Icons.today_outlined, color: kBlue, size: 32),
+                    const SizedBox(width: 12),
+                    Expanded(
+                      child: Text(
+                        'Bugün $taken / ${doses.length} doz onaylandı',
+                        style: const TextStyle(
+                          fontWeight: FontWeight.w800,
+                          fontSize: 18,
                         ),
                       ),
                     ),
+                  ],
+                ),
+              ),
+            ),
+          ...gosterilecekBolumler.map(
+            (period) => Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Padding(
+                  padding: const EdgeInsets.fromLTRB(4, 18, 0, 10),
+                  child: Text(
+                    period,
+                    style: Theme.of(context).textTheme.titleLarge,
                   ),
+                ),
+                ...doses
+                    .where((d) => d.period == period)
+                    .map(_doseKarti),
+              ],
+            ),
+          ),
+          const SizedBox(height: 6),
+          OutlinedButton.icon(
+            onPressed: sending ? null : _testNotification,
+            icon: const Icon(Icons.notifications_active_outlined),
+            label: const Text('Telefonuma deneme bildirimi gönder'),
+          ),
+          const SizedBox(height: 12),
+          Text(
+            _altNot,
+            style: const TextStyle(color: Color(0xFF526783), fontSize: 13),
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _hataKarti() => Card(
+        child: Padding(
+          padding: const EdgeInsets.all(18),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Row(
+                children: [
+                  const Icon(Icons.cloud_off_outlined,
+                      color: Color(0xFF526783), size: 30),
+                  const SizedBox(width: 12),
+                  Expanded(
+                    child: Text(
+                      _hataMesaji ?? 'İlaç listesi getirilemedi.',
+                      style: const TextStyle(fontSize: 16),
+                    ),
+                  ),
+                ],
+              ),
+              const SizedBox(height: 12),
+              SizedBox(
+                height: 50,
+                child: FilledButton.tonalIcon(
+                  onPressed: sending ? null : _loadDoses,
+                  icon: const Icon(Icons.refresh),
+                  label: const Text('Tekrar dene'),
+                ),
+              ),
             ],
           ),
         ),
-        const SizedBox(height: 6),
-        OutlinedButton.icon(
-          onPressed: sending ? null : _testNotification,
-          icon: const Icon(Icons.notifications_active_outlined),
-          label: const Text('Telefonuma deneme bildirimi gönder'),
+      );
+
+  Widget _bosListeKarti() => const Card(
+        child: Padding(
+          padding: EdgeInsets.all(18),
+          child: Row(
+            children: [
+              Icon(Icons.inbox_outlined, color: Color(0xFF526783), size: 30),
+              SizedBox(width: 12),
+              Expanded(
+                child: Text(
+                  'İlaç listeniz boş. Karekod okutarak ilaç ekleyebilirsiniz.',
+                  style: TextStyle(fontSize: 16),
+                ),
+              ),
+            ],
+          ),
         ),
-        const SizedBox(height: 12),
-        const Text(
-          'Not: Doz onayları yalnızca bu cihazda tutulur, gerçek kayıt/senkronizasyon ve yakına bildirim yoktur.',
-          style: TextStyle(color: Color(0xFF526783), fontSize: 13),
+      );
+
+  /// Satırın durum metni. "alınmadı" yerine "alımı onaylanmadı" kullanılır.
+  String _durumMetni(DoseItem dose) {
+    if (dose.sunucudan) {
+      return dose.serverConfirmed
+          ? 'Doz onayı sunucuya kaydedildi'
+          : 'Alımı onaylanmadı';
+    }
+    return dose.taken
+        ? 'Alındı olarak işaretlendi (demo)'
+        : 'Alımı onaylanmadı (demo)';
+  }
+
+  Widget _doseKarti(DoseItem dose) {
+    final onayli = dose.taken;
+    final sunucuda = dose.sunucudan;
+
+    return Card(
+      child: Padding(
+        padding: const EdgeInsets.all(16),
+        child: Row(
+          children: [
+            Container(
+              decoration: BoxDecoration(
+                color: onayli
+                    ? const Color(0xFFE2F5EB)
+                    : const Color(0xFFEAF2FD),
+                borderRadius: BorderRadius.circular(12),
+              ),
+              width: 53,
+              height: 53,
+              child: Icon(
+                onayli ? Icons.check_circle : Icons.medication,
+                color: onayli ? const Color(0xFF14794D) : kBlue,
+                size: 30,
+              ),
+            ),
+            const SizedBox(width: 12),
+            Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(
+                    dose.label,
+                    style: const TextStyle(
+                      fontSize: 17,
+                      fontWeight: FontWeight.w700,
+                    ),
+                  ),
+                  Text(
+                    'Doz saati: ${dose.time} · ${dose.dose}',
+                    style: const TextStyle(fontSize: 14),
+                  ),
+                  if (dose.isDemo && sunucuda)
+                    const Text(
+                      'DEMO ürün kaydı',
+                      style: TextStyle(fontSize: 13, color: Color(0xFF526783)),
+                    ),
+                  if (_hasReminder(dose) == true)
+                    Text(
+                      'Hatırlatma: ${_reminderTime(dose)}',
+                      style: const TextStyle(fontSize: 13),
+                    ),
+                  Text(
+                    _durumMetni(dose),
+                    style: const TextStyle(
+                      fontSize: 13,
+                      color: Color(0xFF526783),
+                    ),
+                  ),
+                ],
+              ),
+            ),
+            const SizedBox(width: 8),
+            PopupMenuButton<String>(
+              enabled: !sending && !_loadingReminders,
+              icon: Icon(
+                _hasReminder(dose) == true
+                    ? Icons.notifications
+                    : Icons.notifications_outlined,
+              ),
+              tooltip: _hasReminder(dose) == true
+                  ? 'Hatırlatma kurulu'
+                  : 'İlaç hatırlatması',
+              onSelected: (value) async {
+                if (value == 'schedule') {
+                  await _scheduleReminder(dose);
+                } else if (value == 'cancel') {
+                  await _cancelReminder(dose);
+                }
+              },
+              itemBuilder: (context) {
+                final scheduled = _hasReminder(dose);
+                return [
+                  PopupMenuItem(
+                    value: 'schedule',
+                    child: Text(
+                      scheduled == true
+                          ? 'Hatırlatma saatini değiştir'
+                          : 'Hatırlatma kur',
+                    ),
+                  ),
+                  if (scheduled != false)
+                    const PopupMenuItem(
+                      value: 'cancel',
+                      child: Text('Hatırlatmayı iptal et'),
+                    ),
+                ];
+              },
+            ),
+            SizedBox(
+              height: 50,
+              child: FilledButton.tonal(
+                // Sunucudaki onay geri alınamaz; onaylanan satırda düğme kapanır.
+                onPressed: sunucuda
+                    ? (dose.serverConfirmed || sending
+                        ? null
+                        : () => _confirmServerDose(dose))
+                    : () => _toggleDemoDose(dose),
+                child: Text(
+                  sunucuda
+                      ? (dose.serverConfirmed ? 'Onaylandı' : 'İçtim')
+                      : (dose.taken ? 'Geri al' : 'İçtim'),
+                ),
+              ),
+            ),
+          ],
         ),
-      ],
+      ),
     );
   }
 }
