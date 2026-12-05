@@ -187,6 +187,10 @@ class MedicationService {
     }
   }
 
+  /// Sunucudan okumaya hazır mı? Testlerde kaynak verildiyse de true döner,
+  /// böylece arayüz sunucu modunu Supabase olmadan da gösterebilir.
+  bool get sunucuyaHazir => _sourceOverride != null || hasSession;
+
   /// Kaynak yokken dönecek durum: yapılandırma mı eksik, oturum mu yok.
   MedicationOpStatus get _kaynakYokDurumu => isConfigured
       ? MedicationOpStatus.oturumGerekli
