@@ -146,6 +146,9 @@ class SupabaseMedicationSource implements MedicationSource {
 /// Hiçbir metot istisna fırlatmaz: her hata bir [MedicationOpStatus] olarak
 /// döner, böylece arayüz "eklendi/onaylandı" demeden önce durumu kontrol eder.
 class MedicationService {
+  static final ValueNotifier<int> medicationsChanged =
+  ValueNotifier<int>(0);
+
   const MedicationService({MedicationSource? source, String? patientId})
       : _sourceOverride = source,
         _patientIdOverride = patientId;
@@ -282,9 +285,13 @@ class MedicationService {
           message: 'Sunucu kaydı doğrulamadı; ilaç eklenmemiş olabilir.',
         );
       }
+      final medication = PatientMedication.fromJson(row);
+
+      medicationsChanged.value++;
+
       return MedicationOpResult(
         MedicationOpStatus.basarili,
-        medication: PatientMedication.fromJson(row),
+        medication: medication,
       );
     } catch (e) {
       debugPrint('İlaç eklenemedi: $e');
@@ -303,6 +310,7 @@ class MedicationService {
     }
     try {
       await src.setActive(id, active);
+      medicationsChanged.value++;
       return const MedicationOpResult(MedicationOpStatus.basarili);
     } catch (e) {
       debugPrint('İlaç durumu değiştirilemedi: $e');
