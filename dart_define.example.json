@@ -1,0 +1,6 @@
+{
+  "_aciklama": "Bu dosya ORNEKTIR. Kopyalayip 'dart_define.json' olarak kaydedin ve gercek degerleri yazin. dart_define.json .gitignore'dadir, Git'e girmez.",
+  "_kullanim": "flutter run --dart-define-from-file=dart_define.json",
+  "SUPABASE_URL": "https://PROJECT_REF.supabase.co",
+  "SUPABASE_PUBLISHABLE_KEY": "sb_publishable_..."
+}
