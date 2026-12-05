@@ -9,6 +9,7 @@ import 'login_page.dart';
 import 'patient_page.dart';
 import 'scan_result_sheet.dart';
 import 'scanner_page.dart';
+import '../services/notification_service.dart';
 
 const kBlue = Color(0xFF2469CE);
 const kNavy = Color(0xFF19345E);
@@ -103,6 +104,43 @@ class HomeShell extends StatefulWidget {
 
 class _HomeShellState extends State<HomeShell> {
   int selectedIndex = 0;
+  @override
+  void initState() {
+    super.initState();
+    final userId = widget.authService.currentUser?.id;
+
+    if (userId != null && !widget.isDemoMode) {
+      NotificationService.instance
+          .allowUserReminders(userId);
+    }
+
+    NotificationService.instance.selectedDoseId
+        .addListener(_onNotificationTap);
+
+    if (NotificationService.instance.selectedDoseId.value != null) {
+      selectedIndex = 0;
+    }
+  }
+
+  void _onNotificationTap() {
+    if (!mounted) return;
+
+    if (NotificationService.instance.selectedDoseId.value == null) {
+      return;
+    }
+
+    setState(() {
+      selectedIndex = 0;
+    });
+  }
+
+  @override
+  void dispose() {
+    NotificationService.instance.selectedDoseId
+        .removeListener(_onNotificationTap);
+
+    super.dispose();
+  }
 
   /// "Listeme ekle" sonrası hasta listesini yeniden okutan sinyal.
   final ValueNotifier<int> _listeYenile = ValueNotifier<int>(0);
@@ -189,15 +227,69 @@ class _HomeShellState extends State<HomeShell> {
       ),
     );
 
+
     if (confirmed == true && mounted) {
+      final userId = widget.authService.currentUser?.id;
+
+      try {
+        if (userId != null) {
+          NotificationService.instance
+              .blockUserReminders(userId);
+
+          await NotificationService.instance
+              .clearUserReminders(userId);
+        }
+      } catch (e) {
+        debugPrint('Hatırlatmalar temizlenemedi: $e');
+        if (userId != null) {
+          NotificationService.instance
+              .allowUserReminders(userId);
+
+          MedicationService.medicationsChanged.value++;
+        }
+
+        if (!mounted) return;
+
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(
+            content: Text(
+              'Hatırlatmalar temizlenemedi. '
+                  'Lütfen tekrar deneyiniz.',
+            ),
+          ),
+        );
+
+        return;
+      }
+
       await widget.authService.signOut();
+
       if (!mounted) return;
+
+      if (widget.authService.isAuthenticated) {
+        if (userId != null) {
+          NotificationService.instance
+              .allowUserReminders(userId);
+
+          MedicationService.medicationsChanged.value++;
+        }
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(
+            content: Text(
+              'Oturum kapatılamadı. Lütfen tekrar deneyiniz.',
+            ),
+          ),
+        );
+
+        return;
+      }
 
       Navigator.of(context).pushAndRemoveUntil(
         MaterialPageRoute(builder: (_) => const LoginPage()),
-        (route) => false,
+            (route) => false,
       );
     }
+
   }
 
   @override

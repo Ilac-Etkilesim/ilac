@@ -4,6 +4,8 @@ import '../models/patient_medication.dart';
 import '../services/dose_storage.dart';
 import '../services/medication_service.dart';
 import '../services/notification_service.dart';
+import '../services/reminder_planner.dart';
+import '../services/auth_service.dart';
 import 'medication_app.dart';
 
 /// Ekranın hangi veriyle çalıştığı.
@@ -119,7 +121,11 @@ class _PatientPageState extends State<PatientPage> {
   bool _loadingReminders = true;
   Map<int, String?>? _pendingReminderTimes;
   bool sending = false;
+  bool _isLoadingDoses = false;
+  bool _reloadDosesRequested = false;
 
+  final Map<int, GlobalKey> _doseKeys = {};
+  int? _highlightedDoseId;
   /// DEMO modunda gösterilen temsili liste.
   static List<DoseItem> demoDoses() => <DoseItem>[
         DoseItem(
@@ -164,11 +170,17 @@ class _PatientPageState extends State<PatientPage> {
   @override
   void initState() {
     super.initState();
-    // Oturum yoksa DEMO listesi ilk karede hazır olsun; boş ekran görünmesin.
+    MedicationService.medicationsChanged
+        .addListener(_onMedicationsChanged);
+
+    NotificationService.instance.selectedDoseId
+        .addListener(_onNotificationTap);
+
     if (!widget.medicationService.sunucuyaHazir) {
       doses = demoDoses();
       _mode = PatientDataMode.demo;
     }
+
     _loadDoses();
     widget.refreshSignal?.addListener(_loadDoses);
   }
@@ -178,12 +190,88 @@ class _PatientPageState extends State<PatientPage> {
     widget.refreshSignal?.removeListener(_loadDoses);
     super.dispose();
   }
+  void _onMedicationsChanged() {
+    if (!mounted) return;
 
+    if (!widget.medicationService.sunucuyaHazir) {
+      return;
+    }
+
+    _loadDoses();
+  }
+  void _onNotificationTap() {
+    if (!mounted) return;
+
+    final notifier = NotificationService.instance.selectedDoseId;
+    final doseId = notifier.value;
+
+    if (doseId == null) return;
+
+    if (!doses.any((dose) => dose.localId == doseId)) {
+      return;
+    }
+
+    setState(() {
+      _highlightedDoseId = doseId;
+    });
+
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted || notifier.value != doseId) return;
+
+      final cardContext = _doseKeys[doseId]?.currentContext;
+
+      if (cardContext == null) return;
+
+      Scrollable.ensureVisible(
+        cardContext,
+        duration: const Duration(milliseconds: 500),
+        curve: Curves.easeInOut,
+        alignment: 0.2,
+      );
+
+      notifier.value = null;
+    });
+  }
+
+  @override
+  void dispose() {
+    NotificationService.instance.selectedDoseId
+        .removeListener(_onNotificationTap);
+
+    MedicationService.medicationsChanged
+        .removeListener(_onMedicationsChanged);
+    super.dispose();
+  }
   /// Listeyi belirler: oturum varsa sunucudan, yoksa DEMO.
   ///
   /// Sunucu hatasında sessizce DEMO'ya düşülmez; kullanıcıya listenin
   /// alınamadığı söylenir.
   Future<void> _loadDoses() async {
+    if (!mounted) return;
+
+    if (_isLoadingDoses) {
+      _reloadDosesRequested = true;
+      return;
+    }
+
+    _isLoadingDoses = true;
+
+    try {
+      do {
+        _reloadDosesRequested = false;
+
+        if (!mounted) return;
+
+        await _loadDosesInternal();
+
+      } while (_reloadDosesRequested && mounted);
+    } finally {
+      _isLoadingDoses = false;
+    }
+  }
+
+  Future<void> _loadDosesInternal() async {
+    final requestUserId = AuthService().currentUser?.id;
     setState(() {
       // Elde gösterilecek satır varsa "Yükleniyor" yazısı araya girmesin.
       if (doses.isEmpty) _mode = PatientDataMode.yukleniyor;
@@ -199,9 +287,16 @@ class _PatientPageState extends State<PatientPage> {
       yeniMod = PatientDataMode.demo;
     } else {
       final sonuc = await widget.medicationService.listMedications();
+      if (!mounted ||
+          AuthService().currentUser?.id != requestUserId) {
+        return;
+      }
+
       if (sonuc.basarili) {
         yeniListe = sonuc.items.map(DoseItem.fromMedication).toList();
         yeniMod = PatientDataMode.sunucu;
+
+        await _syncServerReminders(sonuc.items);
       } else {
         yeniListe = <DoseItem>[];
         yeniMod = PatientDataMode.hata;
@@ -217,15 +312,69 @@ class _PatientPageState extends State<PatientPage> {
       dose.taken = onayli;
       dose.serverConfirmed = onayli && dose.sunucudan;
     }
-
     if (!mounted) return;
     setState(() {
       doses = yeniListe;
       _mode = yeniMod;
       _hataMesaji = mesaj;
+
+      _doseKeys.removeWhere(
+            (id, key) => !doses.any((dose) => dose.localId == id),
+      );
     });
 
+    if (_mode == PatientDataMode.sunucu ||
+        _mode == PatientDataMode.demo) {
+      _onNotificationTap();
+    }
+
     await _loadReminders();
+  }
+
+  Future<void> _syncServerReminders(
+      List<PatientMedication> medications,
+      ) async {
+    final userId = AuthService().currentUser?.id;
+
+    if (userId == null) return;
+
+    final reminderDoses = <ReminderDose>[];
+    final usedIds = <int>{};
+
+    for (final medication in medications) {
+      if (!medication.active) continue;
+
+      final time = medication.timeOfDay;
+
+      if (time == null) {
+        _showMessage('Geçersiz ilaç saati. Hatırlatmalar güncellenmedi.');
+        return;
+      }
+
+      if (!usedIds.add(medication.reminderId)) {
+        _showMessage('Hatırlatma kimliği çakışması tespit edildi.');
+        return;
+      }
+
+      reminderDoses.add(
+        ReminderDose(
+          id: medication.reminderId,
+          hour: time.hour,
+          minute: time.minute,
+          isActive: medication.active,
+        ),
+      );
+    }
+
+    try {
+      await NotificationService.instance.syncUserReminders(
+        userId: userId,
+        doses: reminderDoses,
+      );
+    } catch (e) {
+      debugPrint('Hatırlatmalar güncellenemedi: $e');
+      _showMessage('Hatırlatmalar güncellenemedi.');
+    }
   }
 
   Future<void> _loadReminders() async {
@@ -592,6 +741,19 @@ class _PatientPageState extends State<PatientPage> {
     final sunucuda = dose.sunucudan;
 
     return Card(
+      key: _doseKeys.putIfAbsent(
+        dose.localId,
+            () => GlobalKey(),
+      ),
+      shape: RoundedRectangleBorder(
+        borderRadius: BorderRadius.circular(20),
+        side: BorderSide(
+          color: _highlightedDoseId == dose.localId
+              ? kBlue
+              : const Color(0xFFE1E9F3),
+          width: _highlightedDoseId == dose.localId ? 2.5 : 1,
+        ),
+      ),
       child: Padding(
         padding: const EdgeInsets.all(16),
         child: Row(

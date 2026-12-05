@@ -1,7 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 import 'ui/medication_app.dart';
-
+import 'services/notification_service.dart';
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
 
@@ -28,6 +28,10 @@ Future<void> main() async {
       'flutter run --dart-define-from-file=dart_define.json',
     );
   }
-
+  try {
+    await NotificationService.instance.initialize();
+  } catch (e) {
+    debugPrint('Bildirim servisi başlatılamadı: $e');
+  }
   runApp(const MedicationApp());
 }
