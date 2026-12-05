@@ -117,6 +117,28 @@ void main() {
       expect(m.ingredients, hasLength(1));
     });
 
+    test('reminderId aynı uuid için her zaman aynı sayıyı verir', () {
+      final a = PatientMedication.fromJson(satir(id: 'f47ac10b-58cc-4372-a567-0e02b2c3d479'));
+      final b = PatientMedication.fromJson(satir(id: 'f47ac10b-58cc-4372-a567-0e02b2c3d479'));
+
+      expect(a.reminderId, b.reminderId);
+      expect(a.reminderId, greaterThan(0));
+    });
+
+    test('farklı uuid farklı reminderId verir', () {
+      final a = PatientMedication.fromJson(satir(id: 'f47ac10b-58cc-4372-a567-0e02b2c3d479'));
+      final b = PatientMedication.fromJson(satir(id: '550e8400-e29b-41d4-a716-446655440000'));
+
+      expect(a.reminderId, isNot(b.reminderId));
+    });
+
+    test('reminderId bildirim kimliği sınırları içinde kalır', () {
+      for (final id in ['a', 'f47ac10b-58cc-4372-a567-0e02b2c3d479', 'zzzz-9999']) {
+        final m = PatientMedication.fromJson(satir(id: id));
+        expect(m.reminderId, inInclusiveRange(0, 0x3FFFFFFF));
+      }
+    });
+
     test('etken madde yoksa boş liste döner (yok değil, kayıtlı değil)', () {
       final m = PatientMedication.fromJson(satir(etkenler: []));
       expect(m.ingredients, isEmpty);

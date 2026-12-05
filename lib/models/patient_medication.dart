@@ -42,6 +42,28 @@ class PatientMedication {
   /// Katalog kaydı DEMO ise true. Arayüz bunu DEMO olarak etiketlemelidir.
   final bool isDemo;
 
+  /// Bildirim kimliği olarak kullanılacak **kararlı** tam sayı.
+  ///
+  /// Merve'nin hatırlatma katmanı (`NotificationService.dailyReminderId`,
+  /// `cancelMedication`) `int` kimlik istiyor; bu modelin kimliği ise uuid
+  /// metnidir. Dart'ın `String.hashCode` değeri çalıştırmalar arasında aynı
+  /// kalmayı **garanti etmez**; o kullanılırsa pasife alınan bir ilacın
+  /// bildirimi uygulama yeniden başladıktan sonra iptal edilemez.
+  ///
+  /// Bu yüzden uuid'den FNV-1a ile deterministik bir değer üretilir: aynı
+  /// uuid her cihazda, her çalıştırmada aynı sayıyı verir.
+  int get reminderId {
+    const fnvOffset = 0x811C9DC5;
+    const fnvPrime = 0x01000193;
+    var hash = fnvOffset;
+    for (final code in id.codeUnits) {
+      hash ^= code;
+      hash = (hash * fnvPrime) & 0xFFFFFFFF;
+    }
+    // Bildirim kimlikleri pozitif ve 32 bit sınırları içinde olmalı.
+    return hash & 0x3FFFFFFF;
+  }
+
   /// `HH:mm` metnini saat/dakikaya çevirir. Biçim bozuksa null döner —
   /// hatırlatma kurulmaz, sessizce yanlış saate kurulmaz.
   ({int hour, int minute})? get timeOfDay {
