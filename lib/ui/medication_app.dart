@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import '../core/gs1_parser.dart';
 import '../services/auth_service.dart';
 import '../services/catalog_service.dart';
+import '../services/medication_service.dart';
 import 'caregiver_page.dart';
 import 'login_page.dart';
 import 'patient_page.dart';
@@ -19,12 +20,14 @@ class MedicationApp extends StatelessWidget {
     this.home,
     this.authService = const AuthService(),
     this.catalogService = const CatalogService(),
+    this.medicationService = const MedicationService(),
   });
 
   /// Test veya özel durumlar için başlangıç ekranı override'ı.
   final Widget? home;
   final AuthService authService;
   final CatalogService catalogService;
+  final MedicationService medicationService;
 
   @override
   Widget build(BuildContext context) {
@@ -35,9 +38,17 @@ class MedicationApp extends StatelessWidget {
     // 4. Supabase yapılandırılmış ama oturum yoksa -> LoginPage().
     final Widget initialScreen = home ??
         (!AuthService.isConfigured
-            ? HomeShell(isDemoMode: true, catalogService: catalogService)
+            ? HomeShell(
+                isDemoMode: true,
+                catalogService: catalogService,
+                medicationService: medicationService,
+              )
             : (authService.isAuthenticated
-                ? HomeShell(isDemoMode: false, catalogService: catalogService)
+                ? HomeShell(
+                    isDemoMode: false,
+                    catalogService: catalogService,
+                    medicationService: medicationService,
+                  )
                 : const LoginPage()));
 
     return MaterialApp(
@@ -78,11 +89,13 @@ class HomeShell extends StatefulWidget {
     this.isDemoMode = true,
     this.authService = const AuthService(),
     this.catalogService = const CatalogService(),
+    this.medicationService = const MedicationService(),
   });
 
   final bool isDemoMode;
   final AuthService authService;
   final CatalogService catalogService;
+  final MedicationService medicationService;
 
   @override
   State<HomeShell> createState() => _HomeShellState();
@@ -93,6 +106,12 @@ class _HomeShellState extends State<HomeShell> {
   @override
   void initState() {
     super.initState();
+    final userId = widget.authService.currentUser?.id;
+
+    if (userId != null && !widget.isDemoMode) {
+      NotificationService.instance
+          .allowUserReminders(userId);
+    }
 
     NotificationService.instance.selectedDoseId
         .addListener(_onNotificationTap);
@@ -181,11 +200,20 @@ class _HomeShellState extends State<HomeShell> {
 
       try {
         if (userId != null) {
+          NotificationService.instance
+              .blockUserReminders(userId);
+
           await NotificationService.instance
               .clearUserReminders(userId);
         }
       } catch (e) {
         debugPrint('Hatırlatmalar temizlenemedi: $e');
+        if (userId != null) {
+          NotificationService.instance
+              .allowUserReminders(userId);
+
+          MedicationService.medicationsChanged.value++;
+        }
 
         if (!mounted) return;
 
@@ -206,6 +234,12 @@ class _HomeShellState extends State<HomeShell> {
       if (!mounted) return;
 
       if (widget.authService.isAuthenticated) {
+        if (userId != null) {
+          NotificationService.instance
+              .allowUserReminders(userId);
+
+          MedicationService.medicationsChanged.value++;
+        }
         ScaffoldMessenger.of(context).showSnackBar(
           const SnackBar(
             content: Text(
@@ -268,7 +302,10 @@ class _HomeShellState extends State<HomeShell> {
       ),
       body: IndexedStack(
         index: selectedIndex,
-        children: const [PatientPage(), CaregiverPage()],
+        children: [
+          PatientPage(medicationService: widget.medicationService),
+          const CaregiverPage(),
+        ],
       ),
       floatingActionButtonLocation: FloatingActionButtonLocation.centerFloat,
       floatingActionButton: selectedIndex == 0
