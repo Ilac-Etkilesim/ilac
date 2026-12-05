@@ -3,6 +3,7 @@ import '../core/gs1_parser.dart';
 import '../services/auth_service.dart';
 import '../services/catalog_service.dart';
 import '../services/medication_service.dart';
+import 'add_medication_sheet.dart';
 import 'caregiver_page.dart';
 import 'login_page.dart';
 import 'patient_page.dart';
@@ -103,6 +104,15 @@ class HomeShell extends StatefulWidget {
 class _HomeShellState extends State<HomeShell> {
   int selectedIndex = 0;
 
+  /// "Listeme ekle" sonrası hasta listesini yeniden okutan sinyal.
+  final ValueNotifier<int> _listeYenile = ValueNotifier<int>(0);
+
+  @override
+  void dispose() {
+    _listeYenile.dispose();
+    super.dispose();
+  }
+
   Future<void> _scan() async {
     final code = await Navigator.of(context).push<String?>(
       MaterialPageRoute(builder: (_) => const ScannerPage()),
@@ -122,10 +132,33 @@ class _HomeShellState extends State<HomeShell> {
     }
     if (!mounted) return;
 
+    // "Listeme ekle" yalnızca sunucuya yazabildiğimizde anlamlı; DEMO modunda
+    // düğme hiç gösterilmez, çünkü kayıt hiçbir yere gitmez (Issue #62).
+    final eklenebilir = widget.medicationService.sunucuyaHazir;
+
     await ScanResultSheet.show(
       context,
       result: lookupResult,
       onRetry: lookupResult.status == CatalogStatus.sorgulanamadi ? _scan : null,
+      onAddToList: eklenebilir ? () => _addToList(lookupResult) : null,
+    );
+  }
+
+  /// Okutulan ürünü hastanın listesine ekler ve liste ekranını tazeler.
+  Future<void> _addToList(CatalogResult result) async {
+    // Önce sonuç sayfasını kapat, ekleme formu onun yerine açılsın.
+    Navigator.of(context).pop();
+
+    final eklendi = await AddMedicationSheet.show(
+      context,
+      result: result,
+      medicationService: widget.medicationService,
+    );
+    if (!mounted || eklendi != true) return;
+
+    _listeYenile.value++;
+    ScaffoldMessenger.of(context).showSnackBar(
+      const SnackBar(content: Text('İlaç listenize eklendi.')),
     );
   }
 
@@ -211,7 +244,10 @@ class _HomeShellState extends State<HomeShell> {
       body: IndexedStack(
         index: selectedIndex,
         children: [
-          PatientPage(medicationService: widget.medicationService),
+          PatientPage(
+            medicationService: widget.medicationService,
+            refreshSignal: _listeYenile,
+          ),
           const CaregiverPage(),
         ],
       ),

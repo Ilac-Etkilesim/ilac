@@ -1,3 +1,4 @@
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import '../models/patient_medication.dart';
 import '../services/dose_storage.dart';
@@ -95,9 +96,14 @@ class PatientPage extends StatefulWidget {
   const PatientPage({
     super.key,
     this.medicationService = const MedicationService(),
+    this.refreshSignal,
   });
 
   final MedicationService medicationService;
+
+  /// Dışarıdan listeyi yenilemek için sinyal. Değeri her değiştiğinde liste
+  /// sunucudan yeniden okunur; "Listeme ekle" sonrası kullanılır (Issue #62).
+  final ValueListenable<int>? refreshSignal;
 
   @override
   State<PatientPage> createState() => _PatientPageState();
@@ -164,6 +170,13 @@ class _PatientPageState extends State<PatientPage> {
       _mode = PatientDataMode.demo;
     }
     _loadDoses();
+    widget.refreshSignal?.addListener(_loadDoses);
+  }
+
+  @override
+  void dispose() {
+    widget.refreshSignal?.removeListener(_loadDoses);
+    super.dispose();
   }
 
   /// Listeyi belirler: oturum varsa sunucudan, yoksa DEMO.
