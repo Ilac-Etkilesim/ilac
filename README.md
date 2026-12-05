@@ -27,16 +27,33 @@ Klonlanmış `Ilac-Etkilesim/ilac` deposuna **yalnızca ZIP içindeki `ilac_yaki
 Bu çalışma ortamında Flutter SDK bulunmadığı için proje tarafımızdan `flutter run` ile derlenememiştir.
 Paket sürümleri resmi pub.dev kaynaklarına göre seçilmiştir; ekip makinesinde test edilmelidir.
 
-### Opsiyonel Supabase ayarı
+### Supabase ayarı
 Önce Supabase'te **geliştirme projesi** oluşturun. `supabase/migrations/...sql` yalnızca inceleme sonrası uygulanmalıdır.
-Auth ve canlı veritabanı arayüzleri henüz bağlı değildir.
 
-İlk bağlantı kontrolü için (publishable key):
+Anahtarlar verilmezse uygulama **DEMO modunda** açılır ve sunucuya hiç gitmez.
+Bağlanmak için `dart_define.example.json` dosyasını kopyalayın:
+
+```
+cp dart_define.example.json dart_define.json
+# dart_define.json içine proje URL'sini ve publishable key'i yazın
+flutter run --dart-define-from-file=dart_define.json
+```
+
+`dart_define.json` `.gitignore` içindedir; Git'e girmez. VS Code kullananlar için
+`.vscode/launch.json` içinde iki hazır yapılandırma vardır: biri Supabase bağlı,
+biri DEMO.
+
+Tek seferlik çalıştırma için eski yöntem de geçerlidir:
 ```
 flutter run --dart-define=SUPABASE_URL=https://YOURPROJECT.supabase.co --dart-define=SUPABASE_PUBLISHABLE_KEY=YOUR_PUBLISHABLE_KEY
 ```
+
 `service_role` veya başka bir gizli sunucu anahtarını **asla** `--dart-define` ile mobil uygulamaya koymayın.
 Ekipte gerçek kullanıcı tıbbi bilgilerini demo projesine girmeyin.
+
+**Oturum gereği:** katalog ve ilaç tabloları yalnızca `authenticated` rolüne
+açıktır. Anahtarlar verilmiş ama giriş yapılmamışsa servisler sunucuya istek
+göndermez; "oturum açılmadı" durumu döner.
 
 ### Sprint 0 modülleri
 | Parça | Durum |
