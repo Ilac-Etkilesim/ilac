@@ -142,15 +142,6 @@ class _HomeShellState extends State<HomeShell> {
     super.dispose();
   }
 
-  /// "Listeme ekle" sonrası hasta listesini yeniden okutan sinyal.
-  final ValueNotifier<int> _listeYenile = ValueNotifier<int>(0);
-
-  @override
-  void dispose() {
-    _listeYenile.dispose();
-    super.dispose();
-  }
-
   Future<void> _scan() async {
     final code = await Navigator.of(context).push<String?>(
       MaterialPageRoute(builder: (_) => const ScannerPage()),
@@ -194,7 +185,8 @@ class _HomeShellState extends State<HomeShell> {
     );
     if (!mounted || eklendi != true) return;
 
-    _listeYenile.value++;
+    // Liste tazelemesi MedicationService.medicationsChanged uzerinden
+    // kendiliginden olur; addMedication basarili olunca sinyali artiriyor.
     ScaffoldMessenger.of(context).showSnackBar(
       const SnackBar(content: Text('İlaç listenize eklendi.')),
     );
@@ -336,10 +328,7 @@ class _HomeShellState extends State<HomeShell> {
       body: IndexedStack(
         index: selectedIndex,
         children: [
-          PatientPage(
-            medicationService: widget.medicationService,
-            refreshSignal: _listeYenile,
-          ),
+          PatientPage(medicationService: widget.medicationService),
           const CaregiverPage(),
         ],
       ),
