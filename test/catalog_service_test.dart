@@ -51,6 +51,7 @@ Map<String, dynamic> etkenMadde({
     };
 
 void main() {
+  catalogOturumKapisiTestleri();
   group('CatalogService — dört durum', () {
     test('bulundu: ürün ve etken madde döner', () async {
       final service = CatalogService(
@@ -268,6 +269,22 @@ void main() {
       final result = await service.lookupGtin(gecerliGtin);
 
       expect(result.isDemo, isTrue);
+    });
+  });
+}
+
+void catalogOturumKapisiTestleri() {
+  group('CatalogService — oturum kapısı', () {
+    test('Supabase başlatılmadığında hasSession false döner', () {
+      expect(CatalogService.hasSession, isFalse);
+    });
+
+    test('Kaynak yokken lookupGtin sorgulanamadi döner, '
+        '"etkileşim yok" demez', () async {
+      const service = CatalogService();
+      final sonuc = await service.lookupGtin('99990000000008');
+      expect(sonuc.status, CatalogStatus.sorgulanamadi);
+      expect(sonuc.reason, contains('tamamlanamadı'));
     });
   });
 }

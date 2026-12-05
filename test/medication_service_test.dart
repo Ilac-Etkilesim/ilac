@@ -86,6 +86,7 @@ Map<String, dynamic> satir({
     };
 
 void main() {
+  oturumKapisiTestleri();
   group('PatientMedication modeli', () {
     test('iç içe ürün ve etken maddeler ayrıştırılır', () {
       final m = PatientMedication.fromJson(
@@ -300,6 +301,29 @@ void main() {
       );
       expect(m, contains('katalogda bulunamadı'));
       expect(m, contains('eklenmedi'));
+    });
+  });
+}
+
+void oturumKapisiTestleri() {
+  group('MedicationService — oturum kapısı', () {
+    test('Supabase başlatılmadığında hasSession false döner', () {
+      expect(MedicationService.hasSession, isFalse);
+    });
+
+    test('Kaynak yokken listMedications yapilandirilmamis döner ve '
+        'sunucuya gidilmez', () async {
+      const service = MedicationService();
+      final sonuc = await service.listMedications();
+      expect(sonuc.status, MedicationOpStatus.yapilandirilmamis);
+      expect(sonuc.message, contains('yapılandırılmadı'));
+    });
+
+    test('Kaynak yokken confirmDose "onaylandı" demez', () async {
+      const service = MedicationService();
+      final sonuc = await service.confirmDose('id-1');
+      expect(sonuc.basarili, isFalse);
+      expect(sonuc.message, contains('gönderilmedi'));
     });
   });
 }
