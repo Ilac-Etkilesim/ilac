@@ -5,6 +5,9 @@
 --   Ön koşul: 001 + 002, gerçek TİTCK kataloğu ve supabase/seed/etken_madde_tek_bicim.sql
 --   (ya da katalog yeni tools/build_catalog.py çıktısıyla yüklenmiş olmalı).
 -- * Kapsam yalnızca etkileşim kurallarındaki (K01–K24) maddeler ve denenen kutular.
+-- * CI'da gerçek katalog yerine supabase/ci/test_katalog.sql (kurgusal ürünler)
+--   ve seed'ler testten önce yüklenir. Gerçek kutular (3. ve 4. bölüm) katalogda yoksa
+--   test kataloğundaki kurgusal karşılıkları kullanılır; ikisi de yoksa test durur.
 -- * Her şey tek transaction içinde yapılır ve sonda ROLLBACK edilir.
 -- * Sonda "TEK BİÇİM SENARYOLARI GEÇTİ" görünüyorsa hepsi geçmiştir.
 -- =============================================================================
@@ -77,25 +80,50 @@ end $$;
 -- ---------------------------------------------------------------------------
 -- 3) Denenen gerçek kutular tek biçimdeki adlarla geliyor
 -- ---------------------------------------------------------------------------
+-- Gerçek kutunun barkodu katalogda varsa o, yoksa (CI) test kataloğundaki kurgusal karşılığı
+create temp table _kutu (rol text primary key, gercek text not null, kurgusal text not null, gtin text)
+  on commit drop;
+insert into _kutu (rol, gercek, kurgusal) values
+  ('parol',     '08699717010093', '99981000000105'),  -- PAROL 500 MG
+  ('klorhex',   '08699580510058', '99981000000235'),  -- KLORHEX PLUS
+  ('tamoxifen', '08699525019783', '99981000000242'),  -- TAMOXIFEN 10 MG
+  ('citoles',   '08699514096375', '99981000000259'),  -- CITOLES 10 MG
+  ('klamaxin',  '08699508090471', '99981000000020'),  -- KLAMAXIN 500 (eski "clarithromycin")
+  ('klarolid',  '08680150090216', '99981000000266'),  -- KLAROLİD 250 (eski "klaritromisin")
+  ('kolsin',    '08699508120253', '99981000000099'),  -- KOLSIN 0.5 (eski "colchicine")
+  ('colxeris',  '08699511099416', '99981000000273'),  -- Colxeris (eski "kolsisin")
+  ('lopigrol',  '08680199090499', '99981000000112'),  -- LOPİGROL 75 (eski "klopidogrel bisulfat")
+  ('plavidol',  '08680264860040', '99981000000280');  -- PLAVIDOL 75 (eski "klopidogrel")
+
+update _kutu k set gtin = case
+  when exists (select 1 from public.products p where p.gtin = k.gercek)   then k.gercek
+  when exists (select 1 from public.products p where p.gtin = k.kurgusal) then k.kurgusal
+end;
+
+do $$ begin
+  assert not exists (select 1 from _kutu where gtin is null),
+    format('3: kutu katalogda bulunamadı: %s', (select string_agg(rol, ', ') from _kutu where gtin is null));
+end $$;
+
 do $$ declare v text; begin
   select string_agg(i.display_name, ' + ' order by i.display_name) into v
   from public.product_ingredients pi join public.ingredients i on i.id = pi.ingredient_id
-  where pi.product_gtin = '08699717010093';
+  where pi.product_gtin = (select gtin from _kutu where rol = 'parol');
   assert v = 'parasetamol', format('3a: PAROL 500 MG → parasetamol olmalı; gelen %s', v);
 
   select string_agg(i.display_name, ' + ' order by i.display_name) into v
   from public.product_ingredients pi join public.ingredients i on i.id = pi.ingredient_id
-  where pi.product_gtin = '08699580510058';
+  where pi.product_gtin = (select gtin from _kutu where rol = 'klorhex');
   assert v = 'flurbiprofen + klorheksidin', format('3b: KLORHEX PLUS → flurbiprofen + klorheksidin olmalı; gelen %s', v);
 
   select string_agg(i.display_name, ' + ' order by i.display_name) into v
   from public.product_ingredients pi join public.ingredients i on i.id = pi.ingredient_id
-  where pi.product_gtin = '08699525019783';
+  where pi.product_gtin = (select gtin from _kutu where rol = 'tamoxifen');
   assert v = 'tamoksifen', format('3c: TAMOXIFEN 10 MG → tamoksifen olmalı; gelen %s', v);
 
   select string_agg(i.display_name, ' + ' order by i.display_name) into v
   from public.product_ingredients pi join public.ingredients i on i.id = pi.ingredient_id
-  where pi.product_gtin = '08699514096375';
+  where pi.product_gtin = (select gtin from _kutu where rol = 'citoles');
   assert v = 'essitalopram', format('3d: CITOLES 10 MG → essitalopram olmalı; gelen %s', v);
 end $$;
 
@@ -112,32 +140,39 @@ insert into public.profiles (id, display_name)
 select id, 'TEST #63 tek biçim' from auth.users where email like 'test-63-tek-%@example.invalid'
 on conflict (id) do nothing;
 
--- KLAMAXIN 500 (eski "clarithromycin"), KOLSIN 0.5 (eski "colchicine"), LOPİGROL 75 (eski "klopidogrel bisulfat")
-insert into public.patient_medications (patient_id, product_gtin, dose_label, scheduled_time) values
-  ('00000000-0000-4000-8000-000000063101', '08699508090471', 'TEST', time '09:00'),
-  ('00000000-0000-4000-8000-000000063102', '08699508120253', 'TEST', time '09:00'),
-  ('00000000-0000-4000-8000-000000063103', '08680199090499', 'TEST', time '09:00');
+-- KLAMAXIN 500, KOLSIN 0.5, LOPİGROL 75 (barkodlar 3. bölümdeki _kutu tablosundan)
+insert into public.patient_medications (patient_id, product_gtin, dose_label, scheduled_time)
+select v.patient_id::uuid, k.gtin, 'TEST', time '09:00'
+from (values
+  ('00000000-0000-4000-8000-000000063101', 'klamaxin'),
+  ('00000000-0000-4000-8000-000000063102', 'kolsin'),
+  ('00000000-0000-4000-8000-000000063103', 'lopigrol')
+) as v(patient_id, rol)
+join _kutu k on k.rol = v.rol;
 
-create function pg_temp.kontrol(p_hasta text, p_gtin text) returns jsonb language plpgsql as $$
+grant select on _kutu to authenticated;
+
+-- Yardımcı: verilen hasta olarak oturum açmış gibi, verilen kutuyu okut
+create function pg_temp.kontrol(p_hasta text, p_rol text) returns jsonb language plpgsql as $$
 begin
   perform set_config('request.jwt.claims',
     json_build_object('sub', p_hasta, 'role', 'authenticated')::text, true);
-  return public.check_drug_risk(p_gtin);
+  return public.check_drug_risk((select gtin from _kutu where rol = p_rol));
 end $$;
 
 set local role authenticated;
 
 do $$ declare r jsonb; begin
   -- 4a) KLAMAXIN kullanan hasta KLAROLİD 250 (eski "klaritromisin") okutuyor
-  r := pg_temp.kontrol('00000000-0000-4000-8000-000000063101', '08680150090216');
+  r := pg_temp.kontrol('00000000-0000-4000-8000-000000063101', 'klarolid');
   assert r->>'status' = 'same_ingredient', format('4a: klaritromisin ikizi same_ingredient olmalı; gelen %s', r);
 
   -- 4b) KOLSIN kullanan hasta Colxeris (eski "kolsisin") okutuyor
-  r := pg_temp.kontrol('00000000-0000-4000-8000-000000063102', '08699511099416');
+  r := pg_temp.kontrol('00000000-0000-4000-8000-000000063102', 'colxeris');
   assert r->>'status' = 'same_ingredient', format('4b: kolşisin ikizi same_ingredient olmalı; gelen %s', r);
 
   -- 4c) LOPİGROL kullanan hasta PLAVIDOL 75 (eski "klopidogrel") okutuyor
-  r := pg_temp.kontrol('00000000-0000-4000-8000-000000063103', '08680264860040');
+  r := pg_temp.kontrol('00000000-0000-4000-8000-000000063103', 'plavidol');
   assert r->>'status' = 'same_ingredient', format('4c: klopidogrel ikizi same_ingredient olmalı; gelen %s', r);
 end $$;
 

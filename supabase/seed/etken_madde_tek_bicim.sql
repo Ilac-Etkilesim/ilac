@@ -336,10 +336,15 @@ delete from public.ingredients i using _silinecek s
 where i.id = s.id
   and not exists (select 1 from public.product_ingredients pi where pi.ingredient_id = i.id);
 
--- Rapor: hepsi 0 olmalı
+-- Rapor: ilk ikisi 0 olmalı. Üçüncüsü gerçek katalogda 0; CI'daki kurgusal test kataloğunda
+-- bu ürünlerin hiçbiri olmadığı için hepsini sayar (beklenen durum).
 select
   (select count(*) from public.ingredients i join _silinecek s on s.id = i.id) as kalan_ikiz_kayit,
-  (select count(*) from _bag b where not exists (select 1 from public.product_ingredients pi
-     where pi.product_gtin = b.product_gtin and pi.ingredient_id = b.ingredient_id)) as eksik_baglanti;
+  (select count(*) from _bag b
+   where exists (select 1 from public.products p where p.gtin = b.product_gtin)
+     and not exists (select 1 from public.product_ingredients pi
+                     where pi.product_gtin = b.product_gtin and pi.ingredient_id = b.ingredient_id)) as eksik_baglanti,
+  (select count(distinct b.product_gtin) from _bag b
+   where not exists (select 1 from public.products p where p.gtin = b.product_gtin)) as katalogda_olmayan_urun;
 
 commit;

@@ -6,6 +6,8 @@
 --   interaction_rules_kaynakli.sql (#53) ve interaction_rules_kaynakli_2.sql (#63) uygulanmış olmalı.
 -- * Her şey tek transaction içinde yapılır ve sonda ROLLBACK edilir.
 -- * Test ürünleri gerçek katalogdan etken maddeye göre seçilir (GTIN sabit değil).
+-- * CI'da gerçek katalog yerine supabase/ci/test_katalog.sql (kurgusal ürünler)
+--   ve seed'ler testten önce yüklenir; test iki durumda da aynı kontrolleri yapar.
 -- * Sonda "İKİNCİ KURAL SETİ SENARYOLARI GEÇTİ" görünüyorsa hepsi geçmiştir.
 -- =============================================================================
 
