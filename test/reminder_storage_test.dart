@@ -1,0 +1,104 @@
+
+import 'package:flutter_test/flutter_test.dart';
+import 'package:shared_preferences/shared_preferences.dart';
+import 'package:ilac_yakinlik_takip/services/reminder_storage.dart';
+
+void main() {
+  TestWidgetsFlutterBinding.ensureInitialized();
+
+  const storage = ReminderStorage();
+
+  setUp(() {
+    SharedPreferences.setMockInitialValues({});
+  });
+
+  group('ReminderStorage', () {
+    test('Ilk kullanimda bos liste doner', () async {
+      final ids = await storage.loadManagedDoseIds('user1');
+
+      expect(ids, isEmpty);
+    });
+
+    test('Doz kimlikleri kaydedilir ve okunur', () async {
+      await storage.saveManagedDoseIds(
+        'user1',
+        {1, 2, 3},
+      );
+
+      final ids = await storage.loadManagedDoseIds('user1');
+
+      expect(ids, {1, 2, 3});
+    });
+
+    test('Eski kayitlar yeni kayitlarla guncellenir', () async {
+      await storage.saveManagedDoseIds(
+        'user1',
+        {1, 2, 3},
+      );
+
+      await storage.saveManagedDoseIds(
+        'user1',
+        {2, 4},
+      );
+
+      final ids = await storage.loadManagedDoseIds('user1');
+
+      expect(ids, {2, 4});
+    });
+
+    test('Farkli kullanicilarin kayitlari karismaz', () async {
+      await storage.saveManagedDoseIds(
+        'user1',
+        {1, 2},
+      );
+
+      await storage.saveManagedDoseIds(
+        'user2',
+        {3, 4},
+      );
+
+      expect(
+        await storage.loadManagedDoseIds('user1'),
+        {1, 2},
+      );
+
+      expect(
+        await storage.loadManagedDoseIds('user2'),
+        {3, 4},
+      );
+    });
+
+    test('Yalnizca ilgili kullanicinin kayitlari silinir', () async {
+      await storage.saveManagedDoseIds('user1', {1, 2});
+      await storage.saveManagedDoseIds('user2', {3, 4});
+
+      await storage.clearManagedDoseIds('user1');
+
+      expect(
+        await storage.loadManagedDoseIds('user1'),
+        isEmpty,
+      );
+
+      expect(
+        await storage.loadManagedDoseIds('user2'),
+        {3, 4},
+      );
+    });
+
+    test('Gecersiz kayitlar yok sayilir', () async {
+      SharedPreferences.setMockInitialValues({
+        'managed_reminders_user1': [
+          '1',
+          'abc',
+          '2',
+          'invalid',
+          '3',
+        ],
+      });
+
+      final ids = await storage.loadManagedDoseIds('user1');
+
+      expect(ids, {1, 2, 3});
+    });
+  });
+}

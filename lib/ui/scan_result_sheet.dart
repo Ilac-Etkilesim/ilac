@@ -18,10 +18,15 @@ class ScanResultSheet extends StatelessWidget {
     required this.result,
     this.onRetry,
     this.risk,
+    this.onAddToList,
   });
 
   final CatalogResult result;
   final VoidCallback? onRetry;
+
+  /// "Listeme ekle" düğmesine basıldığında çağrılır (Issue #62).
+  /// `null` ise düğme gösterilmez; ör. oturum yokken.
+  final VoidCallback? onAddToList;
 
   /// Etkileşim kontrolünün sonucu (#55). `null` ise kontrol bu akışta
   /// çalıştırılmamıştır ve ekran bunu açıkça söyler.
@@ -33,6 +38,7 @@ class ScanResultSheet extends StatelessWidget {
     required CatalogResult result,
     VoidCallback? onRetry,
     RiskResult? risk,
+    VoidCallback? onAddToList,
   }) {
     return showModalBottomSheet<void>(
       context: context,
@@ -45,6 +51,7 @@ class ScanResultSheet extends StatelessWidget {
         result: result,
         onRetry: onRetry,
         risk: risk,
+        onAddToList: onAddToList,
       ),
     );
   }
@@ -82,14 +89,45 @@ class ScanResultSheet extends StatelessWidget {
 
               const SizedBox(height: 20),
 
+              // Listeme ekle (Issue #62). Yalnızca ürün katalogda bulunduysa
+              // gösterilir; patient_medications yabancı anahtarla products'a
+              // bağlı olduğu için katalogda olmayan GTIN kaydedilemez.
+              if (onAddToList != null &&
+                  (result.status == CatalogStatus.bulundu ||
+                      result.status == CatalogStatus.degerlendirilmedi)) ...[
+                SizedBox(
+                  height: 52,
+                  child: ElevatedButton.icon(
+                    key: const Key('scan_result_add_button'),
+                    style: ElevatedButton.styleFrom(
+                      backgroundColor: kBlue,
+                      foregroundColor: Colors.white,
+                      shape: RoundedRectangleBorder(
+                        borderRadius: BorderRadius.circular(14),
+                      ),
+                    ),
+                    onPressed: onAddToList,
+                    icon: const Icon(Icons.add_circle_outline, size: 24),
+                    label: const Text(
+                      'Listeme ekle',
+                      style: TextStyle(fontSize: 18, fontWeight: FontWeight.w700),
+                    ),
+                  ),
+                ),
+                const SizedBox(height: 12),
+              ],
+
               // Kapat / Tamam Butonu (Minimum 52 px dokunma alanı - yaşlı dostu)
               SizedBox(
                 height: 52,
                 child: ElevatedButton(
                   key: const Key('scan_result_close_button'),
                   style: ElevatedButton.styleFrom(
-                    backgroundColor: kBlue,
-                    foregroundColor: Colors.white,
+                    // Ekleme düğmesi varsa birincil vurgu onda kalsın.
+                    backgroundColor:
+                        onAddToList == null ? kBlue : const Color(0xFFE8EFFA),
+                    foregroundColor:
+                        onAddToList == null ? Colors.white : kNavy,
                     shape: RoundedRectangleBorder(
                       borderRadius: BorderRadius.circular(14),
                     ),

@@ -61,7 +61,7 @@ class PatientMedication {
       hash = (hash * fnvPrime) & 0xFFFFFFFF;
     }
     // Bildirim kimlikleri pozitif ve 32 bit sınırları içinde olmalı.
-    return hash & 0x3FFFFFFF;
+    return 0x20000000 | (hash & 0x1FFFFFFF);
   }
 
   /// `HH:mm` metnini saat/dakikaya çevirir. Biçim bozuksa null döner —

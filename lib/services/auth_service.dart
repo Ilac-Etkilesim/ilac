@@ -71,6 +71,49 @@ class AuthService {
     }
   }
 
+  /// Yeni hesap açar (Issue #24 devamı).
+  ///
+  /// **İki ayrı sonuç vardır ve birbirine karıştırılmamalıdır:**
+  /// - [SignUpOutcome.oturumAcildi]: hesap açıldı ve oturum başladı.
+  /// - [SignUpOutcome.dogrulamaBekleniyor]: hesap açıldı ama projede e-posta
+  ///   doğrulaması açık; kullanıcı doğrulama bağlantısına tıklamadan giriş
+  ///   yapamaz. Bu durumda arayüz "giriş yapıldı" dememelidir.
+  ///
+  /// Başarısızlıkta anlaşılır Türkçe mesaj içeren [AuthException] fırlatır.
+  Future<SignUpResult> signUp({
+    required String email,
+    required String password,
+    String? displayName,
+  }) async {
+    final supabase = client;
+    if (supabase == null) {
+      throw const AuthException(
+        'Supabase bağlantısı yapılandırılmadı; hesap oluşturulamadı.',
+      );
+    }
+
+    final ad = displayName?.trim();
+    try {
+      final response = await supabase.auth.signUp(
+        email: email.trim(),
+        password: password,
+        data: (ad == null || ad.isEmpty) ? null : {'display_name': ad},
+      );
+
+      // Oturum döndüyse doğrulama istenmiyor demektir.
+      final outcome = response.session != null
+          ? SignUpOutcome.oturumAcildi
+          : SignUpOutcome.dogrulamaBekleniyor;
+      return SignUpResult(outcome: outcome, user: response.user);
+    } on AuthException catch (e) {
+      throw AuthException(
+        mapAuthError(e.message, statusCode: e.statusCode, kayit: true),
+      );
+    } catch (e) {
+      throw AuthException('Hesap oluşturulamadı: $e');
+    }
+  }
+
   /// Oturumu kapatır.
   Future<void> signOut() async {
     final supabase = client;
@@ -84,8 +127,37 @@ class AuthService {
   }
 
   /// Supabase veya ağdan gelen hata mesajlarını anlaşılır Türkçe metinlere dönüştürür.
-  static String mapAuthError(String rawMessage, {String? statusCode}) {
+  ///
+  /// [kayit] true ise mesajlar hesap oluşturma akışına göre yazılır; aksi
+  /// halde bir giriş denemesi varsayılır.
+  static String mapAuthError(
+    String rawMessage, {
+    String? statusCode,
+    bool kayit = false,
+  }) {
     final lower = rawMessage.toLowerCase();
+
+    // Yalnızca kayıt akışında görülen durumlar.
+    if (lower.contains('user already registered') ||
+        lower.contains('user_already_exists') ||
+        lower.contains('already been registered')) {
+      return 'Bu e-posta ile kayıtlı bir hesap zaten var. '
+          'Giriş yapmayı deneyiniz.';
+    }
+    if (lower.contains('email address') && lower.contains('is invalid') ||
+        lower.contains('email_address_invalid')) {
+      return 'Bu e-posta adresi kabul edilmedi. '
+          'Gerçek bir e-posta adresi giriniz; hesap oluşturulmadı.';
+    }
+    if (lower.contains('over_email_send_rate_limit') ||
+        lower.contains('email rate limit')) {
+      return 'Doğrulama e-postası gönderim sınırına ulaşıldı. '
+          'Bir süre bekleyip tekrar deneyiniz; hesap oluşturulmadı.';
+    }
+    if (lower.contains('signups not allowed') ||
+        lower.contains('signup_disabled')) {
+      return 'Yeni hesap açma şu anda kapalı. Yöneticinize başvurunuz.';
+    }
 
     if (lower.contains('invalid login credentials') ||
         lower.contains('invalid_credentials') ||
@@ -116,6 +188,27 @@ class AuthService {
       return 'Lütfen geçerli bir e-posta adresi giriniz.';
     }
 
-    return 'Giriş yapılamadı: $rawMessage';
+    return kayit
+        ? 'Hesap oluşturulamadı: $rawMessage'
+        : 'Giriş yapılamadı: $rawMessage';
   }
+}
+
+/// [AuthService.signUp] sonucunun iki olası hâli.
+enum SignUpOutcome {
+  /// Hesap açıldı ve oturum başladı.
+  oturumAcildi,
+
+  /// Hesap açıldı ama e-posta doğrulaması bekleniyor. Giriş yapılmadı.
+  dogrulamaBekleniyor,
+}
+
+@immutable
+class SignUpResult {
+  const SignUpResult({required this.outcome, this.user});
+
+  final SignUpOutcome outcome;
+  final User? user;
+
+  bool get oturumVar => outcome == SignUpOutcome.oturumAcildi;
 }
