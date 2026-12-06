@@ -4,6 +4,7 @@ import '../models/risk_result.dart';
 import '../services/auth_service.dart';
 import '../services/catalog_service.dart';
 import '../services/risk_service.dart';
+import 'alert_history_page.dart';
 import 'caregiver_page.dart';
 import 'login_page.dart';
 import 'patient_page.dart';
@@ -213,6 +214,14 @@ class _HomeShellState extends State<HomeShell> {
                 ),
               ),
             ),
+          IconButton(
+            key: const Key('open_alert_history'),
+            icon: const Icon(Icons.history_rounded),
+            tooltip: 'Uyarı Geçmişi',
+            onPressed: () => Navigator.of(context).push(
+              MaterialPageRoute(builder: (_) => const AlertHistoryPage()),
+            ),
+          ),
           IconButton(
             icon: const Icon(Icons.logout),
             tooltip: 'Çıkış Yap',
