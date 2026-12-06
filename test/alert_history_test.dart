@@ -26,7 +26,7 @@ Map<String, dynamic> row(String id, String kind, String created,
     {
       'id': id,
       'patient_id': patientId,
-      if (eventKey != null) 'event_key': eventKey,
+      'event_key': ?eventKey,
       'kind': kind,
       'safe_message': msg,
       'created_at': created,
