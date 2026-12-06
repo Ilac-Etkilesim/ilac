@@ -19,10 +19,14 @@ class _FakeSource implements AlertSource {
 }
 
 Map<String, dynamic> row(String id, String kind, String created,
-        {String msg = 'Örnek mesaj', String? patient}) =>
+        {String msg = 'Örnek mesaj',
+        String? patient,
+        String? eventKey,
+        String patientId = 'p1'}) =>
     {
       'id': id,
-      'patient_id': 'p1',
+      'patient_id': patientId,
+      if (eventKey != null) 'event_key': eventKey,
       'kind': kind,
       'safe_message': msg,
       'created_at': created,
@@ -64,6 +68,51 @@ void main() {
       final r = await service.loadHistory();
       expect(r.isFailed, isFalse);
       expect(r.events.map((e) => e.id), ['yeni', 'eski']);
+    });
+
+    test('aynı olay iki yakın için iki satır olsa da hastaya bir kez gösterilir',
+        () async {
+      final service = AlertService(
+        source: _FakeSource([
+          row('y1', 'unconfirmed_dose', '2026-12-04T09:00:00Z',
+              eventKey: 'unconfirmed_dose:m1:2026-12-04'),
+          row('y2', 'unconfirmed_dose', '2026-12-04T09:00:00Z',
+              eventKey: 'unconfirmed_dose:m1:2026-12-04'),
+          row('y3', 'major_interaction', '2026-12-03T09:00:00Z',
+              eventKey: 'major_interaction:a:b'),
+        ]),
+      );
+      final r = await service.loadHistory();
+      expect(r.events, hasLength(2));
+      expect(r.events.map((e) => e.eventKey),
+          ['unconfirmed_dose:m1:2026-12-04', 'major_interaction:a:b']);
+    });
+
+    test('event_key yoksa satırlar birleştirilmez, hiçbir olay gizlenmez',
+        () async {
+      final service = AlertService(
+        source: _FakeSource([
+          row('a', 'unconfirmed_dose', '2026-12-04T09:00:00Z'),
+          row('b', 'unconfirmed_dose', '2026-12-04T09:00:00Z'),
+          row('c', 'unconfirmed_dose', '2026-12-04T09:00:00Z', eventKey: '  '),
+        ]),
+      );
+      final r = await service.loadHistory();
+      expect(r.events.map((e) => e.id), containsAll(['a', 'b', 'c']));
+      expect(r.events, hasLength(3));
+    });
+
+    test('aynı event_key farklı hastalarda ayrı olay sayılır', () async {
+      final service = AlertService(
+        source: _FakeSource([
+          row('1', 'unconfirmed_dose', '2026-12-04T09:00:00Z',
+              eventKey: 'k', patientId: 'p1'),
+          row('2', 'unconfirmed_dose', '2026-12-04T09:00:00Z',
+              eventKey: 'k', patientId: 'p2'),
+        ]),
+      );
+      final r = await service.loadHistory();
+      expect(r.events, hasLength(2));
     });
 
     test('ağ hatası istisna fırlatmaz, "alınamadı" döner', () async {

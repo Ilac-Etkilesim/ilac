@@ -23,7 +23,7 @@ class SupabaseAlertSource implements AlertSource {
   Future<List<Map<String, dynamic>>> fetchAlerts({int limit = 100}) async {
     final rows = await _client
         .from('alerts')
-        .select('id, patient_id, kind, safe_message, created_at, '
+        .select('id, patient_id, kind, safe_message, created_at, event_key, '
             'patient:profiles!alerts_patient_id_fkey(display_name)')
         .order('created_at', ascending: false)
         .limit(limit);
@@ -72,7 +72,7 @@ class AlertService {
           .whereType<AlertEvent>()
           .toList()
         ..sort((a, b) => b.createdAt.compareTo(a.createdAt));
-      return AlertListResult.ok(events);
+      return AlertListResult.ok(dedupeEvents(events));
     } on PostgrestException catch (_) {
       return const AlertListResult.failed(
           'Uyarı geçmişi alınamadı. Oturumunuzu veya izinlerinizi kontrol edin.');
@@ -80,6 +80,24 @@ class AlertService {
       return const AlertListResult.failed(
           'Uyarı geçmişi alınamadı. İnternet bağlantınızı kontrol edip yeniden deneyin.');
     }
+  }
+
+  /// Aynı olayın yinelenen satırlarını teke indirir; sıra korunur ve ilk
+  /// (en yeni) satır kalır.
+  ///
+  /// Migration 007 bir olayı hastanın **her aktif yakını için ayrı satır**
+  /// olarak yazar. `alerts_read` hastaya bu satırların hepsini döndürdüğü
+  /// için, iki yakını olan hasta aynı olayı iki kez görürdü. Yakın yalnızca
+  /// kendine yazılan satırı gördüğü için onun listesi değişmez.
+  ///
+  /// Anahtar hasta + `event_key`'dir; `event_key` olmayan satır kendi
+  /// kimliğiyle anahtarlanır ve asla başka bir satırla birleştirilmez.
+  static List<AlertEvent> dedupeEvents(List<AlertEvent> events) {
+    final seen = <String>{};
+    return [
+      for (final e in events)
+        if (seen.add(e.dedupKey)) e,
+    ];
   }
 
   /// Supabase bağlı değilken gösterilen TEMSİLİ olaylar.

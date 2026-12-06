@@ -24,6 +24,7 @@ class AlertEvent {
     required this.message,
     required this.createdAt,
     this.patientName,
+    this.eventKey,
     this.isDemo = false,
   });
 
@@ -37,6 +38,18 @@ class AlertEvent {
 
   /// Yakın görünümünde hangi hastaya ait olduğunu göstermek için.
   final String? patientName;
+
+  /// Sunucudaki olay kimliği (`alerts.event_key`, migration 007).
+  ///
+  /// Aynı olay hastanın her aktif yakını için ayrı satır olarak yazılır ve
+  /// bu satırların hepsi aynı anahtarı taşır. Hasta görünümünde olayı bir kez
+  /// göstermek için kullanılır. Sütun yoksa veya boşsa null.
+  final String? eventKey;
+
+  /// Tekilleştirme anahtarı: aynı hastanın aynı olayı tek kayıt sayılır.
+  /// [eventKey] yoksa satır kimliği kullanılır, yani satır tekilleştirmeye
+  /// girmez ve hiçbir olay gizlenmez.
+  String get dedupKey => '$patientId|${eventKey ?? id}';
 
   /// Örnek olaylar için true; arayüz DEMO etiketi gösterir.
   final bool isDemo;
@@ -54,6 +67,9 @@ class AlertEvent {
       'unconfirmed_dose' => AlertKind.unconfirmedDose,
       _ => AlertKind.unknown,
     };
+    final rawKey = json['event_key'];
+    final eventKey =
+        rawKey is String && rawKey.trim().isNotEmpty ? rawKey.trim() : null;
     final patient = json['patient'];
     final name = patient is Map ? patient['display_name'] as String? : null;
 
@@ -64,6 +80,7 @@ class AlertEvent {
       message: (json['safe_message'] as String?)?.trim() ?? '',
       createdAt: created.toLocal(),
       patientName: (name == null || name.trim().isEmpty) ? null : name.trim(),
+      eventKey: eventKey,
     );
   }
 
