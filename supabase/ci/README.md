@@ -11,7 +11,9 @@ Workflow: `.github/workflows/supabase-sql-tests.yml`
 1. İş süresince yanında **boş bir PostgreSQL** konteyneri açılır (`postgres:17`).
 2. `supabase/ci/supabase_taklit.sql` çalıştırılır (aşağıya bakın).
 3. `supabase/migrations/*.sql` dosyaları **ada göre sırayla** uygulanır (001, 002, 003, 004...).
-4. `supabase/tests/*.sql` dosyalarının hepsi sırayla çalıştırılır.
+4. `supabase/ci/test_katalog.sql` (kurgusal küçük katalog) ve `supabase/seed/*.sql` dosyaları
+   ada göre sırayla yüklenir (aşağıya bakın).
+5. `supabase/tests/*.sql` dosyalarının hepsi sırayla çalıştırılır.
 
 Her adım `psql -v ON_ERROR_STOP=1` ile çalışır: Bir migration hata verirse veya bir testteki
 `assert` başarısız olursa psql sıfırdan farklı bir kodla çıkar ve iş kırmızı olur.
@@ -49,6 +51,19 @@ dev Supabase projesinde de denenmeye devam etmeli (bkz. `docs/14`).
 
 > ⚠️ `supabase_taklit.sql` dosyasını **gerçek bir Supabase projesinde çalıştırmayın**.
 > Supabase'in kendi `auth` şemasıyla çakışır.
+
+## Test kataloğu (`test_katalog.sql`)
+
+Gerçek TİTCK kataloğu lisans nedeniyle repoya girmiyor (docs/12). Etkileşim kuralı seed'leri
+(`supabase/seed/interaction_rules_kaynakli*.sql`) ise etken maddeleri katalogdan bulduğu için
+boş veritabanında hiçbir kural üretmez. CI bu yüzden seed'lerden önce küçük bir test kataloğu yükler:
+
+- Ürünler **kurgusal**: barkodlar `99981` ile başlar, adlar "TEST ... (kurgusal)".
+- Etken madde kayıtları gerçek katalogdaki adları, ATC kodlarını ve id'leri taşır; seed'ler ve testler
+  gerçek katalogdaki gibi eşleşir.
+- Yeni bir kural seti ya da katalog isteyen bir test eklenirse ihtiyaç duyduğu maddeler buraya eklenmeli.
+
+Gerçek katalogla kontrol yine ilac-dev'de, seed'ler uygulandıktan sonra aynı test dosyalarıyla yapılır.
 
 ## Yeni migration veya test eklerken
 
