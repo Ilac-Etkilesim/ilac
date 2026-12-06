@@ -7,11 +7,11 @@
 - `supabase/migrations/20261205_006_confirm_dose.sql` — migration (001 ve 002'den sonra; 003 ve 004'e bağımlı değil, olsalar da olmasalar da çalışır)
 - `supabase/tests/confirm_dose.sql` — senaryo testleri (kendi kendini geri alır; 003 uygulanmış olsa da olmasa da çalışır)
 
-> **Durum: 6 Aralık 2026'da `ilac-dev`'e uygulandı; iki kullanıcılı canlı kontrol bekliyor.**
+> **Durum: 6 Aralık 2026'da `ilac-dev`'e uygulandı; iki kullanıcılı kontrol geçti.**
 > 006 migration'ı ekip onayıyla `ilac-dev` projesine SQL Editor'den uygulandı, takip
 > tablosuna kaydedildi ve `confirm_dose.sql` orada da geçti. Ayrıntı aşağıdaki
-> "Sonuç tablosu"nda. Regresyon testleri ve iki kullanıcılı canlı kontrol henüz yapılmadı;
-> #64 bunlar tamamlanınca kapanacak.
+> "Sonuç tablosu"nda. `rls_scenarios.sql` ve iki kullanıcılı kontrol (SQL Editor, veritabanı
+> düzeyinde) de geçti. `catalog_rls.sql` ve `catalog_lookup.sql` 006 sonrası henüz çalıştırılmadı.
 >
 > Uygulama öncesinde `ilac-dev`'de 001, 002, 003, 004 ve 005 takip tablosunda kayıtlıydı
 > (004 `catalog_lookup` fonksiyonu da mevcuttu). Supabase GitHub entegrasyonu bağlı değil
@@ -199,7 +199,7 @@ Flutter ekranı hazırsa aynı akış uygulamadan da denenir: A ilacı ekler, "�
 
 ### Sonuç tablosu
 
-**Uygulama durumu:** Uygulandı; regresyon testleri ve iki kullanıcılı canlı kontrol bekliyor
+**Uygulama durumu:** Uygulandı; `confirm_dose.sql`, `rls_scenarios.sql` ve iki kullanıcılı kontrol geçti; katalog testleri bekliyor
 **Onay veren / tarih:** Ali (007'nin uygulanabilmesi için ekip mesajıyla istedi) / 6 Aralık 2026
 **Uygulama tarihi:** 6 Aralık 2026
 **Uygulayan:** Metehan (Supabase SQL Editor)
@@ -211,12 +211,12 @@ Flutter ekranı hazırsa aynı akış uygulamadan da denenir: A ilacı ekler, "�
 | 006 hatasız uygulandı | Geçer | Geçti | `Success. No rows returned` |
 | 006 takip tablosuna kaydedildi (`20261205`) | Evet | Evet | `('20261205', '006_confirm_dose')` eklendi |
 | `confirm_dose.sql` | `CONFIRM_DOSE SENARYOLARI GEÇTİ` | Geçti | Çıktı: `CONFIRM_DOSE SENARYOLARI GEÇTİ` |
-| `rls_scenarios.sql` | `TÜM SENARYOLAR GEÇTİ` | Bekliyor | 006 sonrası `ilac-dev`'de henüz çalıştırılmadı |
+| `rls_scenarios.sql` | `TÜM SENARYOLAR GEÇTİ` | Geçti | Çıktı: `TÜM SENARYOLAR GEÇTİ` |
 | `catalog_rls.sql` | `KATALOG SENARYOLARI GEÇTİ` | Bekliyor | Henüz çalıştırılmadı |
 | `catalog_lookup.sql` (yalnızca 004 uygulanmışsa) | `KATALOG SORGUSU SENARYOLARI GEÇTİ` | Bekliyor | 004 uygulanmış; test henüz çalıştırılmadı |
-| İki kullanıcılı kontrol: çift onay → 1 satır | Geçer | Bekliyor | |
-| İki kullanıcılı kontrol: B, A'nın ilacına doz yazamıyor | Geçer | Bekliyor | |
-| Test verisi geri alındı (rollback) | Evet | Evet (`confirm_dose.sql`) | Betik kendi `rollback`'ini yapıyor; canlı kontrol için ayrıca bakılacak |
+| İki kullanıcılı kontrol: çift onay → 1 satır | Geçer | Geçti | SQL Editor'de, `ilac-dev`'deki iki hesabın kimliğiyle; ilk onay `kaydedildi`, ikinci `zaten_kayitli`, aynı `dose_event_id`, tek satır. Uygulama ekranından ayrıca denenmedi. |
+| İki kullanıcılı kontrol: B, A'nın ilacına doz yazamıyor | Geçer | Geçti | `ilac_bulunamadi` hatası |
+| Test verisi geri alındı (rollback) | Evet | Evet | Test betikleri ve iki kullanıcılı kontrol `rollback` ile bitiyor |
 | `service_role` hiçbir yerde paylaşılmadı | Evet | Evet | Uygulama Dashboard SQL Editor'den yapıldı; anahtar kullanılmadı |
 
 ## Açık konular
