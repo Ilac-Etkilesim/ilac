@@ -1,0 +1,78 @@
+name: Supabase SQL testleri
+
+# Yalnızca supabase/ klasöründe (veya bu dosyada) değişiklik olduğunda çalışır.
+on:
+  pull_request:
+    branches: [dev, main]
+    paths:
+      - 'supabase/**'
+      - '.github/workflows/supabase-sql-tests.yml'
+  push:
+    branches: [dev, main]
+    paths:
+      - 'supabase/**'
+      - '.github/workflows/supabase-sql-tests.yml'
+
+jobs:
+  sql-tests:
+    runs-on: ubuntu-latest
+
+    # İş süresince yanında boş bir PostgreSQL çalıştırılır.
+    # Gerçek Supabase projesine BAĞLANILMAZ; hiçbir anahtar kullanılmaz.
+    services:
+      postgres:
+        # Dev Supabase projesinin PostgreSQL ana sürümüyle aynı olmalı
+        # (SQL Editor'de: select version();).
+        image: postgres:17
+        env:
+          POSTGRES_PASSWORD: postgres
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd pg_isready
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+
+    # psql bağlantı bilgilerini bu ortam değişkenlerinden okur.
+    # Buradaki parola yalnızca bu geçici, boş veritabanına aittir; gizli değildir.
+    env:
+      PGHOST: localhost
+      PGPORT: 5432
+      PGUSER: postgres
+      PGPASSWORD: postgres
+      PGDATABASE: postgres
+
+    steps:
+      - name: Kodu indir
+        uses: actions/checkout@v4
+
+      - name: Supabase taklit katmanını kur
+        run: psql -v ON_ERROR_STOP=1 -X -q -f supabase/ci/supabase_taklit.sql
+
+      - name: Migration'ları sırayla uygula
+        run: |
+          for f in $(ls supabase/migrations/*.sql | LC_ALL=C sort); do
+            echo "::group::Migration: $f"
+            psql -v ON_ERROR_STOP=1 -X -q -f "$f"
+            echo "::endgroup::"
+          done
+
+      # Gerçek TİTCK kataloğu repoya girmediği için (lisans) katalog isteyen seed'ler
+      # ve testler kurgusal küçük bir test kataloğuyla çalışır.
+      - name: Test kataloğunu ve seed dosyalarını yükle
+        run: |
+          psql -v ON_ERROR_STOP=1 -X -q -f supabase/ci/test_katalog.sql
+          for f in $(ls supabase/seed/*.sql | LC_ALL=C sort); do
+            echo "::group::Seed: $f"
+            psql -v ON_ERROR_STOP=1 -X -q -f "$f"
+            echo "::endgroup::"
+          done
+
+      - name: SQL testlerini çalıştır
+        run: |
+          for f in $(ls supabase/tests/*.sql | LC_ALL=C sort); do
+            echo "::group::Test: $f"
+            psql -v ON_ERROR_STOP=1 -X -q -f "$f"
+            echo "::endgroup::"
+          done
