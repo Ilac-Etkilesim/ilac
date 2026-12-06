@@ -29,51 +29,73 @@ enum DeviceTokenStatus {
 
 @immutable
 class DeviceTokenResult {
-  const DeviceTokenResult(this.status, {this.message});
+  const DeviceTokenResult(this.status, {this.message, this.outcome});
 
   final DeviceTokenStatus status;
   final String? message;
 
+  /// Yalnızca [DeviceTokenStatus.basarili] için dolu: kayıt yeni mi açıldı,
+  /// yoksa başka hesaptan mı taşındı.
+  final DeviceTokenOutcome? outcome;
+
   bool get basarili => status == DeviceTokenStatus.basarili;
+}
+
+/// Cihaz kaydı sonucu: sunucu `register_device_token()` fonksiyonunun
+/// `result` alanı (migration 008, docs/26).
+enum DeviceTokenOutcome {
+  /// Yeni kayıt açıldı veya aynı hesabın kaydı tazelendi.
+  kaydedildi,
+
+  /// Token başka bir hesaba bağlıydı, bu hesaba taşındı (aynı telefonda
+  /// hesap değişimi). Hangi hesaptan taşındığı sunucu tarafından söylenmez.
+  tasindi,
 }
 
 /// `device_tokens` tablosuna erişimi soyutlar.
 /// Testlerde sahte kaynak verilebilsin diye ayrıştırılmıştır.
 abstract class DeviceTokenSource {
-  /// Token'ı kaydeder; aynı token zaten varsa sahibini ve zamanını günceller.
-  Future<void> upsertToken({
-    required String userId,
+  /// Token'ı oturumdaki hesaba bağlar; token başka hesaptaysa sahibini
+  /// değiştirir. Hesap kimliği istemciden gönderilmez, sunucu `auth.uid()`
+  /// ile kendisi belirler.
+  Future<DeviceTokenOutcome> registerToken({
     required String token,
     required String platform,
   });
 
-  /// Tek bir cihazın kaydını siler (çıkışta kullanılır).
+  /// Tek bir cihazın kaydını siler (çıkışta kullanılır). RLS yalnızca kendi
+  /// satırını gösterdiği için başka hesabın token'ı silinmez, hata da çıkmaz.
   Future<void> deleteToken(String token);
 }
 
 /// Supabase/PostgREST üzerinden çalışan kaynak.
+///
+/// Tabloya doğrudan `upsert` yapılmaz: başka hesaba ait satırı RLS'in
+/// `update` politikası reddeder ve satır eski hesapta kalırdı (PR #92'de
+/// Eray'ın bulgusu). Bunun yerine `security definer` fonksiyon çağrılır;
+/// `authenticated` rolünün tabloda insert/update yetkisi yoktur.
 class SupabaseDeviceTokenSource implements DeviceTokenSource {
   const SupabaseDeviceTokenSource(this._client);
 
   final SupabaseClient _client;
 
   @override
-  Future<void> upsertToken({
-    required String userId,
+  Future<DeviceTokenOutcome> registerToken({
     required String token,
     required String platform,
   }) async {
-    // `token` benzersiz: aynı cihaz başka hesapla giriş yaparsa kayıt o hesaba
-    // taşınır, iki hesaba birden bildirim gitmez.
-    await _client.from('device_tokens').upsert(
-      {
-        'user_id': userId,
-        'token': token,
-        'platform': platform,
-        'updated_at': DateTime.now().toUtc().toIso8601String(),
-      },
-      onConflict: 'token',
+    final yanit = await _client.rpc<dynamic>(
+      'register_device_token',
+      params: {'p_token': token, 'p_platform': platform},
     );
+    final result = yanit is Map ? yanit['result'] : null;
+    return switch (result) {
+      'tasindi' => DeviceTokenOutcome.tasindi,
+      'kaydedildi' => DeviceTokenOutcome.kaydedildi,
+      _ => throw FormatException(
+          'register_device_token beklenmeyen yanıt döndürdü: $yanit',
+        ),
+    };
   }
 
   @override
@@ -93,14 +115,11 @@ class SupabaseDeviceTokenSource implements DeviceTokenSource {
 class DeviceTokenService {
   const DeviceTokenService({
     DeviceTokenSource? source,
-    String? userId,
     TargetPlatform? platform,
   })  : _sourceOverride = source,
-        _userIdOverride = userId,
         _platformOverride = platform;
 
   final DeviceTokenSource? _sourceOverride;
-  final String? _userIdOverride;
   final TargetPlatform? _platformOverride;
 
   static bool get isConfigured {
@@ -130,15 +149,6 @@ class DeviceTokenService {
       final client = Supabase.instance.client;
       if (client.auth.currentUser == null) return null;
       return SupabaseDeviceTokenSource(client);
-    } catch (_) {
-      return null;
-    }
-  }
-
-  String? get _currentUserId {
-    if (_userIdOverride != null) return _userIdOverride;
-    try {
-      return Supabase.instance.client.auth.currentUser?.id;
     } catch (_) {
       return null;
     }
@@ -185,22 +195,12 @@ class DeviceTokenService {
       );
     }
 
-    final userId = _currentUserId;
-    if (userId == null) {
-      return const DeviceTokenResult(
-        DeviceTokenStatus.oturumGerekli,
-        message: 'Cihaz kaydı için giriş yapmanız gerekiyor. '
-            'Cihaz kaydı yapılmadı.',
-      );
-    }
-
     try {
-      await src.upsertToken(
-        userId: userId,
+      final outcome = await src.registerToken(
         token: temiz,
         platform: platformAdi,
       );
-      return const DeviceTokenResult(DeviceTokenStatus.basarili);
+      return DeviceTokenResult(DeviceTokenStatus.basarili, outcome: outcome);
     } catch (e) {
       debugPrint('Cihaz kaydı yapılamadı: $e');
       return DeviceTokenResult(_hataDurumu(e), message: mapTokenError(e));
@@ -239,7 +239,9 @@ class DeviceTokenService {
     if (lower.contains('42p01') ||
         lower.contains('does not exist') ||
         lower.contains('could not find the table') ||
-        lower.contains('pgrst205')) {
+        lower.contains('could not find the function') ||
+        lower.contains('pgrst205') ||
+        lower.contains('pgrst202')) {
       return DeviceTokenStatus.sunucuHazirDegil;
     }
     if (lower.contains('jwt') ||
@@ -261,7 +263,9 @@ class DeviceTokenService {
     if (lower.contains('42p01') ||
         lower.contains('does not exist') ||
         lower.contains('could not find the table') ||
-        lower.contains('pgrst205')) {
+        lower.contains('could not find the function') ||
+        lower.contains('pgrst205') ||
+        lower.contains('pgrst202')) {
       return 'Cihaz kaydı sunucuya yazılamadı; sunucu tarafı henüz hazır '
           'değil. Bu cihaza bildirim gönderilemeyebilir.';
     }
