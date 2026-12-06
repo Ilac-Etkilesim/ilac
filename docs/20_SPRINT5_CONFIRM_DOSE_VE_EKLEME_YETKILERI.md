@@ -11,7 +11,7 @@
 > 006 migration'ı ekip onayıyla `ilac-dev` projesine SQL Editor'den uygulandı, takip
 > tablosuna kaydedildi ve `confirm_dose.sql` orada da geçti. Ayrıntı aşağıdaki
 > "Sonuç tablosu"nda. `rls_scenarios.sql` ve iki kullanıcılı kontrol (SQL Editor, veritabanı
-> düzeyinde) de geçti. `catalog_rls.sql` ve `catalog_lookup.sql` 006 sonrası henüz çalıştırılmadı.
+> düzeyinde) ile katalog testleri (`catalog_rls.sql`, `catalog_lookup.sql`) de geçti.
 >
 > Uygulama öncesinde `ilac-dev`'de 001, 002, 003, 004 ve 005 takip tablosunda kayıtlıydı
 > (004 `catalog_lookup` fonksiyonu da mevcuttu). Supabase GitHub entegrasyonu bağlı değil
@@ -199,11 +199,11 @@ Flutter ekranı hazırsa aynı akış uygulamadan da denenir: A ilacı ekler, "�
 
 ### Sonuç tablosu
 
-**Uygulama durumu:** Uygulandı; `confirm_dose.sql`, `rls_scenarios.sql` ve iki kullanıcılı kontrol geçti; katalog testleri bekliyor
+**Uygulama durumu:** Uygulandı; tüm testler ve iki kullanıcılı kontrol geçti
 **Onay veren / tarih:** Ali (007'nin uygulanabilmesi için ekip mesajıyla istedi) / 6 Aralık 2026
 **Uygulama tarihi:** 6 Aralık 2026
 **Uygulayan:** Metehan (Supabase SQL Editor)
-**PostgreSQL sürümü (`select version();`):** not edilmedi
+**PostgreSQL sürümü (`select version();`):** PostgreSQL 17.12 (aarch64-unknown-linux-gnu)
 
 | Adım | Beklenen | Sonuç | Not |
 |---|---|---|---|
@@ -212,8 +212,8 @@ Flutter ekranı hazırsa aynı akış uygulamadan da denenir: A ilacı ekler, "�
 | 006 takip tablosuna kaydedildi (`20261205`) | Evet | Evet | `('20261205', '006_confirm_dose')` eklendi |
 | `confirm_dose.sql` | `CONFIRM_DOSE SENARYOLARI GEÇTİ` | Geçti | Çıktı: `CONFIRM_DOSE SENARYOLARI GEÇTİ` |
 | `rls_scenarios.sql` | `TÜM SENARYOLAR GEÇTİ` | Geçti | Çıktı: `TÜM SENARYOLAR GEÇTİ` |
-| `catalog_rls.sql` | `KATALOG SENARYOLARI GEÇTİ` | Bekliyor | Henüz çalıştırılmadı |
-| `catalog_lookup.sql` (yalnızca 004 uygulanmışsa) | `KATALOG SORGUSU SENARYOLARI GEÇTİ` | Bekliyor | 004 uygulanmış; test henüz çalıştırılmadı |
+| `catalog_rls.sql` | `KATALOG SENARYOLARI GEÇTİ` | Geçti | Çıktı: `KATALOG SENARYOLARI GEÇTİ` |
+| `catalog_lookup.sql` (yalnızca 004 uygulanmışsa) | `KATALOG SORGUSU SENARYOLARI GEÇTİ` | Geçti | Çıktı: `KATALOG SORGUSU SENARYOLARI GEÇTİ` |
 | İki kullanıcılı kontrol: çift onay → 1 satır | Geçer | Geçti | SQL Editor'de, `ilac-dev`'deki iki hesabın kimliğiyle; ilk onay `kaydedildi`, ikinci `zaten_kayitli`, aynı `dose_event_id`, tek satır. Uygulama ekranından ayrıca denenmedi. |
 | İki kullanıcılı kontrol: B, A'nın ilacına doz yazamıyor | Geçer | Geçti | `ilac_bulunamadi` hatası |
 | Test verisi geri alındı (rollback) | Evet | Evet | Test betikleri ve iki kullanıcılı kontrol `rollback` ile bitiyor |
