@@ -164,14 +164,38 @@ class MedicationService {
     }
   }
 
+  /// Açık bir oturum var mı? `patient_medications` ve `dose_events` yalnızca
+  /// `authenticated` rolüne açıktır ve RLS `patient_id = auth.uid()` ister;
+  /// oturum yokken istek atmak kesin olarak yetki hatası döndürür.
+  static bool get hasSession {
+    try {
+      return Supabase.instance.client.auth.currentUser != null;
+    } catch (_) {
+      return false;
+    }
+  }
+
+  /// Kullanılacak kaynak; Supabase başlatılmamışsa veya oturum yoksa null.
   MedicationSource? get source {
     if (_sourceOverride != null) return _sourceOverride;
     try {
-      return SupabaseMedicationSource(Supabase.instance.client);
+      final client = Supabase.instance.client;
+      if (client.auth.currentUser == null) return null;
+      return SupabaseMedicationSource(client);
     } catch (_) {
       return null;
     }
   }
+
+  /// Kaynak yokken dönecek durum: yapılandırma mı eksik, oturum mu yok.
+  MedicationOpStatus get _kaynakYokDurumu => isConfigured
+      ? MedicationOpStatus.oturumGerekli
+      : MedicationOpStatus.yapilandirilmamis;
+
+  /// Kaynak yokken gösterilecek mesaj. [sonuc] işlemin yapılmadığını söyler.
+  String _kaynakYokMesaji(String sonuc) => isConfigured
+      ? 'Oturum açılmadı (DEMO modu). $sonuc'
+      : 'Sunucu bağlantısı yapılandırılmadı (DEMO modu). $sonuc';
 
   /// Giriş yapmış hastanın kimliği; oturum yoksa null.
   /// (RLS zaten `patient_id = auth.uid()` koşulunu uyguluyor; bu değer yalnızca
@@ -189,10 +213,9 @@ class MedicationService {
   Future<MedicationListResult> listMedications({bool activeOnly = true}) async {
     final src = source;
     if (src == null) {
-      return const MedicationListResult(
-        MedicationOpStatus.yapilandirilmamis,
-        message: 'Sunucu bağlantısı yapılandırılmadı (DEMO modu). '
-            'İlaç listesi getirilemedi.',
+      return MedicationListResult(
+        _kaynakYokDurumu,
+        message: _kaynakYokMesaji('İlaç listesi getirilemedi.'),
       );
     }
     try {
@@ -218,10 +241,9 @@ class MedicationService {
   }) async {
     final src = source;
     if (src == null) {
-      return const MedicationOpResult(
-        MedicationOpStatus.yapilandirilmamis,
-        message: 'Sunucu bağlantısı yapılandırılmadı (DEMO modu). '
-            'İlaç eklenmedi.',
+      return MedicationOpResult(
+        _kaynakYokDurumu,
+        message: _kaynakYokMesaji('İlaç eklenmedi.'),
       );
     }
     // Mükerrer kontrolü önce yapılır: kullanıcıya "zaten ekli" demek,
@@ -270,10 +292,9 @@ class MedicationService {
   Future<MedicationOpResult> setActive(String id, bool active) async {
     final src = source;
     if (src == null) {
-      return const MedicationOpResult(
-        MedicationOpStatus.yapilandirilmamis,
-        message: 'Sunucu bağlantısı yapılandırılmadı (DEMO modu). '
-            'Değişiklik kaydedilmedi.',
+      return MedicationOpResult(
+        _kaynakYokDurumu,
+        message: _kaynakYokMesaji('Değişiklik kaydedilmedi.'),
       );
     }
     try {
@@ -292,10 +313,9 @@ class MedicationService {
   Future<MedicationOpResult> confirmDose(String medicationId, {DateTime? date}) async {
     final src = source;
     if (src == null) {
-      return const MedicationOpResult(
-        MedicationOpStatus.yapilandirilmamis,
-        message: 'Sunucu bağlantısı yapılandırılmadı (DEMO modu). '
-            'Doz onayı sunucuya gönderilmedi.',
+      return MedicationOpResult(
+        _kaynakYokDurumu,
+        message: _kaynakYokMesaji('Doz onayı sunucuya gönderilmedi.'),
       );
     }
     try {
