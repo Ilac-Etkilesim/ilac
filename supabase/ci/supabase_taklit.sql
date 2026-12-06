@@ -15,6 +15,8 @@
 --   4. Supabase'in public şemasındaki varsayılan yetkileri: yeni tablo ve
 --      fonksiyonlarda anon/authenticated/service_role'e otomatik yetki verilir.
 --      Böylece bir migration "revoke" yazmayı unutursa testler bunu yakalar.
+--   5. pg_cron: cron şeması, cron.job tablosu, cron.schedule / cron.unschedule
+--      (yalnız görev kaydı; görev çalıştırılmaz)
 --
 -- Taklit, gerçek Supabase'in birebir aynısı DEĞİLDİR. Yeşil CI, canlı
 -- doğrulamanın yerini tutmaz (bkz. docs/14).
@@ -79,3 +81,69 @@ alter default privileges in schema public
   grant all on sequences to anon, authenticated, service_role;
 alter default privileges in schema public
   grant all on functions to anon, authenticated, service_role;
+
+-- 5) pg_cron (Issue #72) -------------------------------------------------------
+-- Supabase'te pg_cron uzantısı açılınca "cron" şeması, cron.job tablosu ve
+-- cron.schedule / cron.unschedule fonksiyonları gelir. postgres:17 imajında
+-- pg_cron yok; zamanlama migration'ı (#72) da cron şeması yoksa hata verir
+-- (sessizce atlamaz). Bu yüzden yalnız migration ve testlerin kullandığı
+-- parçaları taklit ediyoruz.
+--
+-- Taklit görev ÇALIŞTIRMAZ: arka plan işçisi yok, cron.job_run_details yok.
+-- Yalnız görev kaydının yazılmasını ve okunmasını sağlar.
+-- Davranış pg_cron'dan alınanlar:
+--   * Görev, onu zamanlayan kullanıcı (username = current_user) adına kaydedilir.
+--   * (jobname, username) tekildir; aynı adla yeniden schedule kaydı günceller.
+--   * Şemaya anon/authenticated için yetki verilmez (pg_cron'da da varsayılan
+--     olarak yalnız uzantıyı kuran kullanıcı erişir).
+create schema if not exists cron;
+
+create table if not exists cron.job (
+  jobid    bigserial primary key,
+  schedule text not null,
+  command  text not null,
+  nodename text not null default 'localhost',
+  nodeport integer not null default 5432,
+  database text not null default current_database(),
+  username text not null default current_user,
+  active   boolean not null default true,
+  jobname  text
+);
+create unique index if not exists jobname_username_uniq on cron.job (jobname, username);
+
+create or replace function cron.schedule(job_name text, schedule text, command text)
+returns bigint
+language sql
+as $$
+  insert into cron.job (jobname, schedule, command)
+  values (job_name, schedule, command)
+  on conflict (jobname, username) do update
+    set schedule = excluded.schedule, command = excluded.command, active = true
+  returning jobid
+$$;
+
+create or replace function cron.unschedule(job_id bigint)
+returns boolean
+language plpgsql
+as $$
+begin
+  delete from cron.job where jobid = job_id and username = current_user;
+  if not found then
+    raise exception 'could not find valid entry for job %', job_id;
+  end if;
+  return true;
+end
+$$;
+
+create or replace function cron.unschedule(job_name text)
+returns boolean
+language plpgsql
+as $$
+begin
+  delete from cron.job where jobname = job_name and username = current_user;
+  if not found then
+    raise exception 'could not find valid entry for job %', job_name;
+  end if;
+  return true;
+end
+$$;
