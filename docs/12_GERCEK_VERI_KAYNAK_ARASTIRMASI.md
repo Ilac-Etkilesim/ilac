@@ -77,7 +77,8 @@ Linkler her satırın `source_reference` alanında.
 **Etken madde eşleme ve eksik veri kuralları**
 
 - Kural tarafları katalogda ATC koduyla bulunur. Aynı madde katalogda birkaç yazımla geçiyorsa
-  (ör. `klaritromisin`, `clarithromycin`) hepsine kural yazılır; 10 çift şu an 38 satır üretiyor.
+  (ör. `klaritromisin`, `clarithromycin`) hepsine kural yazılır; 10 çift tek biçimden (6.1) önce 38,
+  sonra 18 satır üretiyor.
 - ATC'si boş kayıtlar ad listesiyle eklenir: `trimethoprim`, `klaritromisilin` (TRIO paketleri),
   `ornidazol siprofloksasin`.
 - `needs_review = true` kayıtlara (etken madde yerine kategori adı) kural bağlanmaz. Bu ürünler için
@@ -91,3 +92,67 @@ Linkler her satırın `source_reference` alanında.
 - `is_verified = true`: kural kaynakta birebir yazıyor, kaynak ve kontrol tarihi kayıtlı. Klinik onay
   değildir; açıklamalar tedavi önerisi vermez, hepsi "hekiminize veya eczacınıza danışın" ile biter.
 - Kural bulunmaması hiçbir zaman "güvenli" demek değildir: liste yalnızca 10 çift.
+
+## 6. İkinci kural seti (Sprint 5, Issue #63)
+
+Dosya: `supabase/seed/interaction_rules_kaynakli_2.sql` · Test: `supabase/tests/interaction_rules_kaynakli_2.sql`
+
+İlk sete (K01–K10) dokunmadan 14 yeni çift. Kaynak politikası ve eksik veri kuralları 5. bölümle aynı;
+kaynaklar 4 Aralık 2026'da açılıp kontrol edildi.
+
+| Kod | Çift | Şiddet | Kaynak (bölüm) |
+|---|---|---|---|
+| K11 | klopidogrel + omeprazol | moderate | PLAVIX prospektüsü, rev. 05/2019 (5.1, 7.1) |
+| K12 | klopidogrel + esomeprazol | moderate | PLAVIX prospektüsü, rev. 05/2019 (5.1, 7.1) |
+| K13 | fluoksetin + moklobemid | major | PROZAC prospektüsü, rev. 08/2023 (4.1) |
+| K14 | fluoksetin + linezolid | major | PROZAC prospektüsü, rev. 08/2023 (4.1) |
+| K15 | rasajilin + tramadol | major | Rasajilin tablet prospektüsü (Mylan), rev. 04/2022 (4) |
+| K16 | azatioprin + allopurinol | major | IMURAN prospektüsü, rev. 07/2024 (ilaç etkileşimleri) |
+| K17 | simvastatin + siklosporin | major | ZOCOR prospektüsü, rev. 08/2023 (4) |
+| K18 | simvastatin + gemfibrozil | major | ZOCOR prospektüsü, rev. 08/2023 (4) |
+| K19 | lovastatin + klaritromisin | major | Lovastatin tablet prospektüsü, rev. 10/2025 (4) |
+| K20 | lovastatin + itrakonazol | major | Lovastatin tablet prospektüsü, rev. 10/2025 (4) |
+| K21 | siprofloksasin + teofilin | major | CIPRO prospektüsü, rev. 07/2016 (5.9, 7) |
+| K22 | kolşisin + siklosporin | major | COLCRYS prospektüsü, rev. 12/2015 (4, 7) |
+| K23 | riosiguat + sildenafil | major | ADEMPAS prospektüsü, rev. 09/2021 (4.3, 7.1) |
+| K24 | riosiguat + tadalafil | major | ADEMPAS prospektüsü, rev. 09/2021 (4.3, 7.1) |
+
+K11 ve K12 kontrendikasyon değil, prospektüs "birlikte kullanmaktan kaçının" diyor; bu yüzden `moderate`.
+Prospektüs pantoprazolü saymıyor, o yüzden klopidogrel + pantoprazol için kural yok.
+
+**İlk setten farkı: ad listesiyle eşleme.** Bu sette etken maddeler ATC koduyla değil, katalogdaki adların
+açık listesiyle bulunuyor (tek biçimden sonra 14 çift = 14 satır). Sebep katalogda görülen bir hata: tramadolün ATC kodu
+(N02AX02) `mefenamic acid` kaydında da var, çünkü TİTCK listesinde ROLADOL 50 MG KAPSÜL'ün ATC kodu tramadolün
+ama etkin maddesi "mefenamic acid" yazılmış; ikisinden biri hatalı (50 mg kapsül büyük olasılıkla tramadol).
+ATC ile eşleseydik rasajilin kuralı mefenamik aside bağlanacaktı. Bu ürün okutulduğunda tramadol kuralı
+çalışmaz; kaynak veride düzeltilene kadar bilinen sınır.
+
+Ad listesindeki bir ad katalogda değişirse betiğin sonundaki rapor "bulunan/listelenen" sayısını eksik
+gösterir ve test kod sayısında düşer.
+
+### 6.1 Etken madde adlarında tek biçim (yalnız bu set)
+
+Dosyalar: `tools/build_catalog.py` (ESANLAM, BOLUNECEK, TEK_BICIM), canlı veri için
+`supabase/seed/etken_madde_tek_bicim.sql`, test `supabase/tests/etken_madde_tek_bicim.sql`.
+
+Kapsam: K01–K24 kurallarındaki maddeler ve denenen kutular (38 madde). Tüm katalogda ad birleştirme
+gerekirse ayrı görev açılacak.
+
+**Neden:** Aynı madde katalogda birden çok kayıtta duruyordu (`clarithromycin` / `klaritromisin` /
+`klaritromisin laktobiyonat` / `klaritromisilin`, `colchicine` / `kolsisin` gibi). Ayrı kayıtlar
+`check_drug_risk()`'in "aynı etken madde" kontrolünü bozuyordu: clarithromycin içeren ilacı kullanan
+hasta klaritromisin içeren bir kutu okuttuğunda sonuç `same_ingredient` yerine `not_evaluated` idi.
+
+**Ne değişti (16.10.2026 listesiyle):**
+- 20 ikiz ya da birleşik kayıt kanonik kayda bağlandı; 6 kanonik kayıt eklendi (azatioprin,
+  izosorbid dinitrat, izosorbid mononitrat, moklobemid, riosiguat, teofilin).
+- Ayraçsız yazılmış iki kombinasyon bölündü: sülfametoksazol + trimetoprim, ornidazol + siprofloksasin.
+- Görünen ad tek biçimde: küçük harf, tuz eki yok, Türkçe yazım (`sildenafil sitrat` → `sildenafil`,
+  `essitalopram oksalat` → `essitalopram`, `vardenafil hidroklorür trihidrat` → `vardenafil`).
+- 197 ürünün bağlantısı kanonik kayda taşındı. Ürünler, barkodlar ve hasta ilaç listeleri değişmedi.
+- Toplam: 2.575 → 2.561 etken madde, 31.143 → 31.146 bağlantı.
+
+**Canlıya uygulama sırası (ekip onayıyla):** önce `etken_madde_tek_bicim.sql`, sonra
+`interaction_rules_kaynakli.sql` ve `interaction_rules_kaynakli_2.sql`, en son testler. Geçiş betiği
+yeni CSV'lerle sıfırdan yüklemeyle birebir aynı sonucu veriyor (yerelde karşılaştırıldı) ve tekrar
+çalıştırılabilir. Silinecek bir kayda #53/#63 dışından bir kural bağlıysa hiçbir şey değiştirmeden durur.
