@@ -58,6 +58,17 @@ jobs:
             echo "::endgroup::"
           done
 
+      # Gerçek TİTCK kataloğu repoya girmediği için (lisans) katalog isteyen seed'ler
+      # ve testler kurgusal küçük bir test kataloğuyla çalışır.
+      - name: Test kataloğunu ve seed dosyalarını yükle
+        run: |
+          psql -v ON_ERROR_STOP=1 -X -q -f supabase/ci/test_katalog.sql
+          for f in $(ls supabase/seed/*.sql | LC_ALL=C sort); do
+            echo "::group::Seed: $f"
+            psql -v ON_ERROR_STOP=1 -X -q -f "$f"
+            echo "::endgroup::"
+          done
+
       - name: SQL testlerini çalıştır
         run: |
           for f in $(ls supabase/tests/*.sql | LC_ALL=C sort); do
