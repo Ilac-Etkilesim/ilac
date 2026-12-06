@@ -4,11 +4,11 @@
 **Bu fonksiyonu kullanacaklar:** Melike (#61), Gizem (#62)
 **Teknik gözden geçiren:** Eray
 **Dosyalar:**
-- `supabase/migrations/20261205_005_confirm_dose.sql` — migration (001 ve 002'den sonra; 003 ve 004'e bağımlı değil, olsalar da olmasalar da çalışır)
+- `supabase/migrations/20261205_006_confirm_dose.sql` — migration (001 ve 002'den sonra; 003 ve 004'e bağımlı değil, olsalar da olmasalar da çalışır)
 - `supabase/tests/confirm_dose.sql` — senaryo testleri (kendi kendini geri alır; 003 uygulanmış olsa da olmasa da çalışır)
 
 > **Durum: Henüz uygulanmadı — ekip onayı bekleniyor.**
-> 005 migration'ı `ilac-dev` projesine **uygulanmadı**. CLAUDE.md gereği migration
+> 006 migration'ı `ilac-dev` projesine **uygulanmadı**. CLAUDE.md gereği migration
 > öncesi ekipten açık onay alınacak. Uygulama tarihi ve sonucu aşağıdaki
 > "ilac-dev'e uygulama" bölümündeki tabloya, uygulandıktan sonra yazılacak.
 >
@@ -16,7 +16,7 @@
 > `supabase_migrations.schema_migrations` takip tablosuna kaydedilmiş. 004
 > (`catalog_lookup`) o belgede listelenmiyor; uygulanıp uygulanmadığı aşağıdaki 2. adımda
 > kontrol edilecek. Supabase GitHub entegrasyonu bağlı değil (docs/19 §7), yani bu PR'ın
-> merge edilmesi 005'i otomatik **uygulamaz**; entegrasyon ileride bağlanırsa bu durum değişir.
+> merge edilmesi 006'i otomatik **uygulamaz**; entegrasyon ileride bağlanırsa bu durum değişir.
 
 ## Ne değişti?
 
@@ -36,7 +36,7 @@ Kabul kriteri: "hasta yalnızca kendi satırını ekler / pasif yapar". 001 + 00
 | Update: `using / with check (patient_id = auth.uid())` | 001, `patient_medications_update_own` | Evet — başkasının satırı görünmez, 0 satır güncellenir |
 | Update sütunları: `active, dose_label, scheduled_time` | 002 (#15) | Evet — `patient_id` / `product_gtin` değiştirilemez |
 | Silme: politika da yetki de yok | 001 | Evet — sert silme yok, pasif yapma `active = false` ile |
-| Insert sütunları | 001: tüm sütunlar | **Eksikti** — `created_at` ve `id` client'tan yazılabiliyordu. 005 ile düzeltildi. |
+| Insert sütunları | 001: tüm sütunlar | **Eksikti** — `created_at` ve `id` client'tan yazılabiliyordu. 006 ile düzeltildi. |
 
 Pasif yapma için yeni bir şey gerekmedi: `update patient_medications set active = false where id = ...` zaten yalnızca kendi satırında çalışıyor.
 
@@ -106,7 +106,7 @@ Arayüz `message` anahtarına göre karar vermeli; `details` metni değişebilir
 ## Testleri çalıştırma
 
 ### Yerelde / CI'da
-Testler, SQL CI'ındaki (`.github/workflows/supabase-sql-tests.yml`, `supabase/ci/supabase_taklit.sql`) gibi düz bir PostgreSQL üzerinde çalışır: önce taklit katmanı, sonra `supabase/migrations/*.sql` dosyalarının hepsi ad sırasıyla (001 → 002 → 003 → 004 → 005), sonra `supabase/tests/*.sql` dosyaları `psql -v ON_ERROR_STOP=1 -X -q -f <dosya>` ile.
+Testler, SQL CI'ındaki (`.github/workflows/supabase-sql-tests.yml`, `supabase/ci/supabase_taklit.sql`) gibi düz bir PostgreSQL üzerinde çalışır: önce taklit katmanı, sonra `supabase/migrations/*.sql` dosyalarının hepsi ad sırasıyla (001 → 002 → 003 → 004 → 006), sonra `supabase/tests/*.sql` dosyaları `psql -v ON_ERROR_STOP=1 -X -q -f <dosya>` ile.
 
 **003 notu:** 003 (`profile_on_signup`) `auth.users`'a eklenen her kullanıcı için `profiles` satırını trigger ile açıyor. Bu yüzden test fixture'ı `profiles`'a `on conflict (id) do update set display_name = excluded.display_name` ile yazıyor (`rls_scenarios.sql` ile aynı yöntem); böylece test 003 uygulanmış olsa da olmasa da çalışıyor.
 
@@ -116,7 +116,7 @@ Bilgisayarımda Docker/psql olmadığı için PyPI'daki `pgserver` paketinin iç
 
 | Adım | Sonuç |
 |---|---|
-| taklit → 001 → 002 → 004 → 005 | Hatasız uygulandı |
+| taklit → 001 → 002 → 004 → 006 | Hatasız uygulandı |
 | `catalog_lookup.sql` | `KATALOG SORGUSU SENARYOLARI GEÇTİ` |
 | `catalog_rls.sql` | `KATALOG SENARYOLARI GEÇTİ` |
 | `confirm_dose.sql` | `CONFIRM_DOSE SENARYOLARI GEÇTİ` |
@@ -127,9 +127,9 @@ Bilgisayarımda Docker/psql olmadığı için PyPI'daki `pgserver` paketinin iç
 
 | Düzen | Migration'lar | Testler | Sonuç |
 |---|---|---|---|
-| CI ile aynı | 001 → 002 → 003 → 004 → 005 | `catalog_lookup`, `catalog_rls`, `confirm_dose`, `rls_scenarios` | Dördü de GEÇTİ |
-| 003'süz | 001 → 002 → 004 → 005 | aynı dört dosya | Dördü de GEÇTİ |
-| 003 ve 004'süz | 001 → 002 → 005 | `catalog_rls`, `confirm_dose`, `rls_scenarios` (`catalog_lookup` 004 ister) | Üçü de GEÇTİ |
+| CI ile aynı | 001 → 002 → 003 → 004 → 006 | `catalog_lookup`, `catalog_rls`, `confirm_dose`, `rls_scenarios` | Dördü de GEÇTİ |
+| 003'süz | 001 → 002 → 004 → 006 | aynı dört dosya | Dördü de GEÇTİ |
+| 003 ve 004'süz | 001 → 002 → 006 | `catalog_rls`, `confirm_dose`, `rls_scenarios` (`catalog_lookup` 004 ister) | Üçü de GEÇTİ |
 
 CI PostgreSQL 17 kullanıyor, yerel deneme 16.2 idi; bu yerel deneme canlı doğrulamanın yerini tutmaz.
 
@@ -149,17 +149,17 @@ Aynı anda gelen iki isteğin yarışı tek oturumdan test edilemiyor; bu durum 
 
 ## ilac-dev'e uygulama (ekip onayından SONRA)
 
-1. **Ekipten açık onay al** (CLAUDE.md) — Issue #64'e "005 uygulanıyor" yorumu yaz. Onay yoksa durma noktası burası.
+1. **Ekipten açık onay al** (CLAUDE.md) — Issue #64'e "006 uygulanıyor" yorumu yaz. Onay yoksa durma noktası burası.
 2. SQL Editor'de `select version();` ile sürümü not et. Hangi migration'ların uygulandığını takip tablosundan kontrol et (docs/19 §9):
    `select version, name from supabase_migrations.schema_migrations order by version;`
    Beklenen (docs/19'a göre): `20261021 001_initial_draft`, `20261102 002_sprint2_rls_and_catalog`, `20261123 003_profile_on_signup`.
-   - 005 için 001 ve 002 yeterli; 003 zaten uygulanmış durumda ve 005 onunla çakışmıyor.
-   - 004'ü de kontrol et: `select count(*) from pg_proc where proname = 'catalog_lookup';`. 004 uygulanmamışsa 005 yine çalışır. Ama takip tablosunda 20261205, 20261124'ten önce kaydedilirse Supabase CLI 004'ü "sırası bozuk" sayar. Bu yüzden önerilen yol, 004'ü (ayrı onayla) önce uygulamak. Yapılamıyorsa bu durumu sonuç tablosuna not et.
+   - 006 için 001 ve 002 yeterli; 003 zaten uygulanmış durumda ve 006 onunla çakışmıyor.
+   - 004'ü de kontrol et: `select count(*) from pg_proc where proname = 'catalog_lookup';`. 004 uygulanmamışsa 006 yine çalışır. Ama takip tablosunda 20261205, 20261124'ten önce kaydedilirse Supabase CLI 004'ü "sırası bozuk" sayar. Bu yüzden önerilen yol, 004'ü (ayrı onayla) önce uygulamak. Yapılamıyorsa bu durumu sonuç tablosuna not et.
 3. `confirm_dose` daha önce yanlışlıkla oluşturulmuş mu bak:
    `select pg_get_function_identity_arguments(oid) from pg_proc where proname = 'confirm_dose';` → satır gelmemeli.
-4. `supabase/migrations/20261205_005_confirm_dose.sql` dosyasının **tamamını** SQL Editor'e yapıştırıp çalıştır. Hata olursa dur, çıktıyı Issue #64'e yaz.
+4. `supabase/migrations/20261205_006_confirm_dose.sql` dosyasının **tamamını** SQL Editor'e yapıştırıp çalıştır. Hata olursa dur, çıktıyı Issue #64'e yaz.
 5. Takip tablosuna kaydet (docs/19 §9'daki yöntemle aynı):
-   `insert into supabase_migrations.schema_migrations (version, name) values ('20261205', '005_confirm_dose');`
+   `insert into supabase_migrations.schema_migrations (version, name) values ('20261205', '006_confirm_dose');`
 6. Aynı ekranda `supabase/tests/confirm_dose.sql` dosyasının tamamını çalıştır. Sonda **`CONFIRM_DOSE SENARYOLARI GEÇTİ`** görülmeli. Betik test verisini kendisi oluşturup `rollback` ile geri alır. 003 uygulanmış olduğu için test kullanıcılarının profilleri trigger ile açılır; fixture bunu karşılıyor.
 7. Regresyon için `rls_scenarios.sql` ve `catalog_rls.sql` dosyalarını, 004 uygulanmışsa `catalog_lookup.sql` dosyasını da çalıştır; her biri kendi "GEÇTİ" satırını vermeli.
 8. Aşağıdaki "iki kullanıcılı canlı kontrol"ü yap.
@@ -209,8 +209,8 @@ Flutter ekranı hazırsa aynı akış uygulamadan da denenir: A ilacı ekler, "�
 | Adım | Beklenen | Sonuç | Not |
 |---|---|---|---|
 | Uygulama öncesi takip tablosu (001, 002, 003; 004 var mı?) | docs/19 ile tutarlı | | |
-| 005 hatasız uygulandı | Geçer | | |
-| 005 takip tablosuna kaydedildi (`20261205`) | Evet | | |
+| 006 hatasız uygulandı | Geçer | | |
+| 006 takip tablosuna kaydedildi (`20261205`) | Evet | | |
 | `confirm_dose.sql` | `CONFIRM_DOSE SENARYOLARI GEÇTİ` | | |
 | `rls_scenarios.sql` | `TÜM SENARYOLAR GEÇTİ` | | |
 | `catalog_rls.sql` | `KATALOG SENARYOLARI GEÇTİ` | | |
