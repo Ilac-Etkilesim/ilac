@@ -47,3 +47,47 @@ Demo seed'in yerini alacak gerçek veri için ön araştırma. Linkler araştır
 3. TİTCK'ye (iletişim/CİMER) listelerin öğrenci projesi ve kamuya açık uygulamada kullanımı/yeniden dağıtımı için yazılı izin iste; cevabı `docs/` altına kaydet.
 4. ONC klasöründen `ONC_High_Priority_Mapped.csv` ve CredibleMeds XLS'yi indir; Phansalkar 2012 (JAMIA) künyesini `source_reference` olarak hazırla; ilaç adlarını ATC'ye eşle (ilk 20 çift yeterli).
 5. DDInter yazarlarına lisans/yeniden dağıtım iznini e-postayla sor; cevap gelene kadar yalnızca ONC listesiyle ilerle. WHO ATC için https://atcddd.fhi.no/copyright_disclaimer/ sayfasındaki atıf ve "değiştirme yasak" maddelerini oku.
+
+## 5. İlk kaynaklı kural seti (Sprint 4, Issue #53)
+
+Dosya: `supabase/seed/interaction_rules_kaynakli.sql` · Test: `supabase/tests/interaction_rules_kaynakli.sql`
+
+**Kaynak kararı.** ONC listesinin deposunda lisans yok (yukarıda "belirsiz"), bu yüzden o CSV yüklenmedi.
+Her kural ABD FDA onaylı prospektüste (Prescribing Information) açıkça yazan bir birlikte kullanım
+uyarısına dayanıyor. Prospektüs metni kopyalanmadı; veritabanında yalnızca hangi iki maddenin birlikte
+riskli olduğu bilgisi, ekibin kısa Türkçe açıklaması ve kaynağın linki/bölümü var. Kaynaklar 4 Aralık
+2026'da açılıp kontrol edildi (`verified_on`).
+
+| Kod | Çift | Şiddet | Kaynak (bölüm) |
+|---|---|---|---|
+| K01 | simvastatin + klaritromisin | major | ZOCOR prospektüsü, rev. 08/2023 (4, 7.1) |
+| K02 | simvastatin + itrakonazol | major | ZOCOR prospektüsü, rev. 08/2023 (4, 7.1) |
+| K03 | sildenafil + nitratlar | major | VIAGRA prospektüsü, rev. 12/2017 (4.1) |
+| K04 | tadalafil + nitratlar | major | CIALIS prospektüsü, 2016 (4.1) |
+| K05 | vardenafil + nitratlar | major | LEVITRA prospektüsü, rev. 11/2018 (4.1) |
+| K06 | avanafil + nitratlar | major | STENDRA prospektüsü, rev. 09/2015 (4.1) |
+| K07 | tizanidin + siprofloksasin | major | ZANAFLEX prospektüsü, rev. 11/2024 (4, 7.1) |
+| K08 | tizanidin + fluvoksamin | major | ZANAFLEX prospektüsü, rev. 11/2024 (4, 7.1) |
+| K09 | kolşisin + klaritromisin | major | COLCRYS prospektüsü, rev. 12/2015 (4, 7) |
+| K10 | metotreksat + trimetoprim | major | BACTRIM prospektüsü, rev. 02/2025 (etkileşim tablosu); Medsafe Prescriber Update 43(1), 2022 |
+
+"Nitratlar": nitrogliserin (gliseril trinitrat), izosorbid dinitrat, izosorbid mononitrat (ATC C01DA02, C01DA08, C01DA14).
+Linkler her satırın `source_reference` alanında.
+
+**Etken madde eşleme ve eksik veri kuralları**
+
+- Kural tarafları katalogda ATC koduyla bulunur. Aynı madde katalogda birkaç yazımla geçiyorsa
+  (ör. `klaritromisin`, `clarithromycin`) hepsine kural yazılır; 10 çift şu an 38 satır üretiyor.
+- ATC'si boş kayıtlar ad listesiyle eklenir: `trimethoprim`, `klaritromisilin` (TRIO paketleri),
+  `ornidazol siprofloksasin`.
+- `needs_review = true` kayıtlara (etken madde yerine kategori adı) kural bağlanmaz. Bu ürünler için
+  `check_drug_risk()` yine `needs_review` bayrağını döndürür.
+- Demo maddelere kural bağlanmaz.
+- Bir tarafın katalogda karşılığı yoksa o çift için satır oluşmaz; betiğin sonundaki rapor o kodu
+  0 satırla gösterir. Kural "eklendi" sayılmaz, eşleme düzeltilmeden canlıya alınmaz.
+- Yalnız topikal ATC'si olan kayıtlar bağlanmaz (ör. `siprofloksasin hidraklorur`, göz). Bilinen sınır:
+  `siprofloksasin` kaydı hem tablet hem göz damlasında kullanıldığı için kural ilaç formunu ayırt edemez;
+  göz damlası da uyarı üretir. Yanlış alarm yönünde bir hata olduğu için şimdilik kabul edildi.
+- `is_verified = true`: kural kaynakta birebir yazıyor, kaynak ve kontrol tarihi kayıtlı. Klinik onay
+  değildir; açıklamalar tedavi önerisi vermez, hepsi "hekiminize veya eczacınıza danışın" ile biter.
+- Kural bulunmaması hiçbir zaman "güvenli" demek değildir: liste yalnızca 10 çift.
