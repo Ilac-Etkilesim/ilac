@@ -89,7 +89,7 @@ Bu testler DEMO verileri kullanılarak gerçekleştirilmiştir.
 ## 8. FCM Hazırlığı
 
 FCM entegrasyonu Sprint 7 kapsamına bırakılmıştır. Kurulum ve güvenlik adımları
-`20_SPRINT7_FCM_HAZIRLIK_NOTLARI.md` dosyasında belgelenmiştir.
+`28_SPRINT7_FCM_HAZIRLIK_NOTLARI.md` dosyasında belgelenmiştir.
 
 ## 9. Sonuç
 
