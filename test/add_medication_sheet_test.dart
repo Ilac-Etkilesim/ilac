@@ -22,8 +22,7 @@ class FakeAddSource implements MedicationSource {
   @override
   Future<List<Map<String, dynamic>>> fetchMedications({
     required bool activeOnly,
-  }) async =>
-      mevcutSatirlar;
+  }) async => mevcutSatirlar;
 
   @override
   Future<Map<String, dynamic>?> insertMedication({
@@ -56,13 +55,16 @@ class FakeAddSource implements MedicationSource {
 
   @override
   Future<void> setActive(String id, bool active) async {}
+  @override
+  Future<bool> setScheduledTime(String id, String scheduledTime) async {
+    return true;
+  }
 
   @override
   Future<Map<String, dynamic>?> confirmDose(
     String medicationId, {
     DateTime? date,
-  }) async =>
-      null;
+  }) async => null;
 }
 
 const bulunduSonuc = CatalogResult(
@@ -113,7 +115,10 @@ void main() {
       expect(find.text('Listeme ekle'), findsWidgets);
       expect(find.text('Örnek Ürün A'), findsOneWidget);
       expect(find.text('DEMO katalog kaydı'), findsOneWidget);
-      expect(find.byKey(const Key('add_medication_dose_field')), findsOneWidget);
+      expect(
+        find.byKey(const Key('add_medication_dose_field')),
+        findsOneWidget,
+      );
       expect(find.text('08:00'), findsOneWidget);
     });
 
@@ -179,20 +184,26 @@ void main() {
       expect(kaynak.eklenen!['dose_label'], '2 tablet');
       expect(kaynak.eklenen!['scheduled_time'], '08:00');
       // Form kapanmış olmalı.
-      expect(find.byKey(const Key('add_medication_submit_button')), findsNothing);
+      expect(
+        find.byKey(const Key('add_medication_submit_button')),
+        findsNothing,
+      );
     });
 
-    testWidgets('Aynı ürün zaten ekliyse ikinci kayıt oluşturulmaz',
-        (tester) async {
-      final kaynak = FakeAddSource(mevcutSatirlar: [
-        {
-          'id': 'var-1',
-          'product_gtin': '99990000000008',
-          'dose_label': '1 tablet',
-          'scheduled_time': '08:00:00',
-          'active': true,
-        },
-      ]);
+    testWidgets('Aynı ürün zaten ekliyse ikinci kayıt oluşturulmaz', (
+      tester,
+    ) async {
+      final kaynak = FakeAddSource(
+        mevcutSatirlar: [
+          {
+            'id': 'var-1',
+            'product_gtin': '99990000000008',
+            'dose_label': '1 tablet',
+            'scheduled_time': '08:00:00',
+            'active': true,
+          },
+        ],
+      );
       await sayfayiAc(
         tester,
         service: MedicationService(source: kaynak, patientId: 'h-1'),
@@ -240,8 +251,9 @@ void main() {
   });
 
   group('Tarama sonucu — ekleme düğmesi', () {
-    testWidgets('Ürün bulunduysa ve geri çağrı verildiyse düğme çıkar',
-        (tester) async {
+    testWidgets('Ürün bulunduysa ve geri çağrı verildiyse düğme çıkar', (
+      tester,
+    ) async {
       var basildi = false;
       await tester.pumpWidget(
         MaterialApp(
@@ -261,8 +273,9 @@ void main() {
       expect(basildi, isTrue);
     });
 
-    testWidgets('DEMO modunda (geri çağrı yok) düğme gösterilmez',
-        (tester) async {
+    testWidgets('DEMO modunda (geri çağrı yok) düğme gösterilmez', (
+      tester,
+    ) async {
       await tester.pumpWidget(
         const MaterialApp(
           home: Scaffold(body: ScanResultSheet(result: bulunduSonuc)),
@@ -273,8 +286,9 @@ void main() {
       expect(find.byKey(const Key('scan_result_add_button')), findsNothing);
     });
 
-    testWidgets('Katalogda olmayan GTIN için düğme gösterilmez',
-        (tester) async {
+    testWidgets('Katalogda olmayan GTIN için düğme gösterilmez', (
+      tester,
+    ) async {
       await tester.pumpWidget(
         MaterialApp(
           home: Scaffold(

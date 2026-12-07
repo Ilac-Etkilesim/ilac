@@ -97,9 +97,11 @@ class PatientPage extends StatefulWidget {
   const PatientPage({
     super.key,
     this.medicationService = const MedicationService(),
+    this.authService = const AuthService(),
   });
 
   final MedicationService medicationService;
+  final AuthService authService;
 
   @override
   State<PatientPage> createState() => _PatientPageState();
@@ -120,37 +122,38 @@ class _PatientPageState extends State<PatientPage> {
 
   final Map<int, GlobalKey> _doseKeys = {};
   int? _highlightedDoseId;
+
   /// DEMO modunda gösterilen temsili liste.
   static List<DoseItem> demoDoses() => <DoseItem>[
-        DoseItem(
-          localId: 1,
-          label: 'Örnek İlaç A',
-          dose: '1 tablet · demo',
-          time: '08:00',
-          isDemo: true,
-        ),
-        DoseItem(
-          localId: 2,
-          label: 'Örnek İlaç B',
-          dose: '1 tablet · demo',
-          time: '09:00',
-          isDemo: true,
-        ),
-        DoseItem(
-          localId: 3,
-          label: 'Örnek İlaç C',
-          dose: '1 tablet · demo',
-          time: '13:00',
-          isDemo: true,
-        ),
-        DoseItem(
-          localId: 4,
-          label: 'Örnek İlaç A',
-          dose: '1 tablet · demo',
-          time: '20:00',
-          isDemo: true,
-        ),
-      ];
+    DoseItem(
+      localId: 1,
+      label: 'Örnek İlaç A',
+      dose: '1 tablet · demo',
+      time: '08:00',
+      isDemo: true,
+    ),
+    DoseItem(
+      localId: 2,
+      label: 'Örnek İlaç B',
+      dose: '1 tablet · demo',
+      time: '09:00',
+      isDemo: true,
+    ),
+    DoseItem(
+      localId: 3,
+      label: 'Örnek İlaç C',
+      dose: '1 tablet · demo',
+      time: '13:00',
+      isDemo: true,
+    ),
+    DoseItem(
+      localId: 4,
+      label: 'Örnek İlaç A',
+      dose: '1 tablet · demo',
+      time: '20:00',
+      isDemo: true,
+    ),
+  ];
 
   int _reminderId(DoseItem dose) =>
       NotificationService.dailyReminderId(dose.localId);
@@ -164,11 +167,9 @@ class _PatientPageState extends State<PatientPage> {
   @override
   void initState() {
     super.initState();
-    MedicationService.medicationsChanged
-        .addListener(_onMedicationsChanged);
+    MedicationService.medicationsChanged.addListener(_onMedicationsChanged);
 
-    NotificationService.instance.selectedDoseId
-        .addListener(_onNotificationTap);
+    NotificationService.instance.selectedDoseId.addListener(_onNotificationTap);
 
     if (!widget.medicationService.sunucuyaHazir) {
       doses = demoDoses();
@@ -187,6 +188,7 @@ class _PatientPageState extends State<PatientPage> {
 
     _loadDoses();
   }
+
   void _onNotificationTap() {
     if (!mounted) return;
 
@@ -223,13 +225,14 @@ class _PatientPageState extends State<PatientPage> {
 
   @override
   void dispose() {
-    NotificationService.instance.selectedDoseId
-        .removeListener(_onNotificationTap);
+    NotificationService.instance.selectedDoseId.removeListener(
+      _onNotificationTap,
+    );
 
-    MedicationService.medicationsChanged
-        .removeListener(_onMedicationsChanged);
+    MedicationService.medicationsChanged.removeListener(_onMedicationsChanged);
     super.dispose();
   }
+
   /// Listeyi belirler: oturum varsa sunucudan, yoksa DEMO.
   ///
   /// Sunucu hatasında sessizce DEMO'ya düşülmez; kullanıcıya listenin
@@ -251,7 +254,6 @@ class _PatientPageState extends State<PatientPage> {
         if (!mounted) return;
 
         await _loadDosesInternal();
-
       } while (_reloadDosesRequested && mounted);
     } finally {
       _isLoadingDoses = false;
@@ -259,7 +261,7 @@ class _PatientPageState extends State<PatientPage> {
   }
 
   Future<void> _loadDosesInternal() async {
-    final requestUserId = AuthService().currentUser?.id;
+    final requestUserId = widget.authService.currentUser?.id;
     setState(() {
       // Elde gösterilecek satır varsa "Yükleniyor" yazısı araya girmesin.
       if (doses.isEmpty) _mode = PatientDataMode.yukleniyor;
@@ -275,8 +277,7 @@ class _PatientPageState extends State<PatientPage> {
       yeniMod = PatientDataMode.demo;
     } else {
       final sonuc = await widget.medicationService.listMedications();
-      if (!mounted ||
-          AuthService().currentUser?.id != requestUserId) {
+      if (!mounted || widget.authService.currentUser?.id != requestUserId) {
         return;
       }
 
@@ -307,22 +308,19 @@ class _PatientPageState extends State<PatientPage> {
       _hataMesaji = mesaj;
 
       _doseKeys.removeWhere(
-            (id, key) => !doses.any((dose) => dose.localId == id),
+        (id, key) => !doses.any((dose) => dose.localId == id),
       );
     });
 
-    if (_mode == PatientDataMode.sunucu ||
-        _mode == PatientDataMode.demo) {
+    if (_mode == PatientDataMode.sunucu || _mode == PatientDataMode.demo) {
       _onNotificationTap();
     }
 
     await _loadReminders();
   }
 
-  Future<void> _syncServerReminders(
-      List<PatientMedication> medications,
-      ) async {
-    final userId = AuthService().currentUser?.id;
+  Future<void> _syncServerReminders(List<PatientMedication> medications) async {
+    final userId = widget.authService.currentUser?.id;
 
     if (userId == null) return;
 
@@ -388,7 +386,9 @@ class _PatientPageState extends State<PatientPage> {
 
   void _showMessage(String message) {
     if (!mounted) return;
-    ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(message)));
+    ScaffoldMessenger.of(
+      context,
+    ).showSnackBar(SnackBar(content: Text(message)));
   }
 
   /// DEMO satırında alındı/geri al. Yalnızca cihazda tutulur.
@@ -416,14 +416,17 @@ class _PatientPageState extends State<PatientPage> {
     setState(() => sending = true);
 
     try {
-      final sonuc =
-          await widget.medicationService.confirmDose(dose.medicationId!);
+      final sonuc = await widget.medicationService.confirmDose(
+        dose.medicationId!,
+      );
 
       if (!mounted) return;
 
       if (!sonuc.basarili) {
-        _showMessage(sonuc.message ??
-            'Doz onayı sunucuya gönderilemedi; alımı onaylanmadı.');
+        _showMessage(
+          sonuc.message ??
+              'Doz onayı sunucuya gönderilemedi; alımı onaylanmadı.',
+        );
         return;
       }
 
@@ -449,7 +452,9 @@ class _PatientPageState extends State<PatientPage> {
     setState(() => sending = true);
 
     try {
-      final parts = _reminderTime(dose).split(':');
+      final currentTime = dose.sunucudan ? dose.time : _reminderTime(dose);
+
+      final parts = currentTime.split(':');
       final selectedTime = await showTimePicker(
         context: context,
         initialTime: TimeOfDay(
@@ -463,13 +468,51 @@ class _PatientPageState extends State<PatientPage> {
       final time =
           '${selectedTime.hour.toString().padLeft(2, '0')}:'
           '${selectedTime.minute.toString().padLeft(2, '0')}';
-      final result = await NotificationService.instance
-          .scheduleDailyMedication(
-            id: _reminderId(dose),
-            medicationName: dose.label,
-            hour: selectedTime.hour,
-            minute: selectedTime.minute,
-          );
+      if (dose.sunucudan) {
+        final userId = widget.authService.currentUser?.id;
+
+        if (userId == null) {
+          _showMessage('Oturum bulunamadı.');
+          return;
+        }
+
+        final sonuc = await widget.medicationService.setScheduledTime(
+          dose.medicationId!,
+          time,
+        );
+
+        if (!mounted) return;
+
+        if (!sonuc.basarili) {
+          _showMessage(sonuc.message ?? 'Saat değişikliği kaydedilemedi.');
+          return;
+        }
+
+        if (widget.authService.currentUser?.id != userId) {
+          return;
+        }
+
+        await NotificationService.instance.setUserReminderEnabled(
+          userId: userId,
+          doseId: dose.localId,
+          enabled: true,
+        );
+
+        if (!mounted) return;
+
+        await _loadDoses();
+
+        if (!mounted) return;
+
+        _showMessage('Hatırlatma saati kaydedildi: $time');
+        return;
+      }
+      final result = await NotificationService.instance.scheduleDailyMedication(
+        id: _reminderId(dose),
+        medicationName: dose.label,
+        hour: selectedTime.hour,
+        minute: selectedTime.minute,
+      );
 
       if (!mounted) return;
 
@@ -490,9 +533,9 @@ class _PatientPageState extends State<PatientPage> {
           'Günlük hatırlatma bu cihazda desteklenmiyor.',
       };
 
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(content: Text(message)),
-      );
+      ScaffoldMessenger.of(
+        context,
+      ).showSnackBar(SnackBar(content: Text(message)));
     } catch (e) {
       if (!mounted) return;
 
@@ -508,7 +551,22 @@ class _PatientPageState extends State<PatientPage> {
     setState(() => sending = true);
 
     try {
-      await NotificationService.instance.cancelMedication(_reminderId(dose));
+      if (dose.sunucudan) {
+        final userId = widget.authService.currentUser?.id;
+
+        if (userId == null) {
+          _showMessage('Oturum bulunamadı.');
+          return;
+        }
+
+        await NotificationService.instance.setUserReminderEnabled(
+          userId: userId,
+          doseId: dose.localId,
+          enabled: false,
+        );
+      } else {
+        await NotificationService.instance.cancelMedication(_reminderId(dose));
+      }
 
       if (!mounted) return;
       _pendingReminderTimes?.remove(_reminderId(dose));
@@ -553,32 +611,34 @@ class _PatientPageState extends State<PatientPage> {
 
   /// Başlığın altındaki açıklama satırı.
   String get _altBaslik => switch (_mode) {
-        PatientDataMode.yukleniyor => 'İlaç listeniz getiriliyor...',
-        PatientDataMode.demo =>
-          'Aşağıdaki kayıtlar örnektir, gerçek hasta verisi değildir.',
-        PatientDataMode.sunucu =>
-          'Bu liste sunucudaki kaydınızdan geldi.',
-        PatientDataMode.hata => 'İlaç listesi getirilemedi.',
-      };
+    PatientDataMode.yukleniyor => 'İlaç listeniz getiriliyor...',
+    PatientDataMode.demo =>
+      'Aşağıdaki kayıtlar örnektir, gerçek hasta verisi değildir.',
+    PatientDataMode.sunucu => 'Bu liste sunucudaki kaydınızdan geldi.',
+    PatientDataMode.hata => 'İlaç listesi getirilemedi.',
+  };
 
   /// Sayfanın altındaki sınır notu. Her modda farklı.
   String get _altNot => switch (_mode) {
-        PatientDataMode.sunucu =>
-          'Not: Doz onayları sunucuya yazılır. Yakına bildirim gönderimi '
-              'henüz yoktur.',
-        PatientDataMode.hata =>
-          'Not: Liste alınamadığı için hiçbir doz durumu gösterilmiyor. '
-              'Bu, ilacınız yok anlamına gelmez.',
-        _ => 'Not: DEMO modunda doz onayları yalnızca bu cihazda tutulur, '
-            'sunucuya yazılmaz ve yakına bildirim gönderilmez.',
-      };
+    PatientDataMode.sunucu =>
+      'Not: Doz onayları sunucuya yazılır. Yakına bildirim gönderimi '
+          'henüz yoktur.',
+    PatientDataMode.hata =>
+      'Not: Liste alınamadığı için hiçbir doz durumu gösterilmiyor. '
+          'Bu, ilacınız yok anlamına gelmez.',
+    _ =>
+      'Not: DEMO modunda doz onayları yalnızca bu cihazda tutulur, '
+          'sunucuya yazılmaz ve yakına bildirim gönderilmez.',
+  };
 
   @override
   Widget build(BuildContext context) {
     final taken = doses.where((d) => d.taken).length;
-    final gosterilecekBolumler = ['Sabah', 'Öğle', 'Akşam']
-        .where((p) => doses.any((d) => d.period == p))
-        .toList();
+    final gosterilecekBolumler = [
+      'Sabah',
+      'Öğle',
+      'Akşam',
+    ].where((p) => doses.any((d) => d.period == p)).toList();
 
     return RefreshIndicator(
       onRefresh: _loadDoses,
@@ -606,7 +666,8 @@ class _PatientPageState extends State<PatientPage> {
               ),
             ),
           if (_mode == PatientDataMode.hata) _hataKarti(),
-          if (_mode == PatientDataMode.sunucu && doses.isEmpty) _bosListeKarti(),
+          if (_mode == PatientDataMode.sunucu && doses.isEmpty)
+            _bosListeKarti(),
           if (doses.isNotEmpty)
             Card(
               child: Padding(
@@ -639,9 +700,7 @@ class _PatientPageState extends State<PatientPage> {
                     style: Theme.of(context).textTheme.titleLarge,
                   ),
                 ),
-                ...doses
-                    .where((d) => d.period == period)
-                    .map(_doseKarti),
+                ...doses.where((d) => d.period == period).map(_doseKarti),
               ],
             ),
           ),
@@ -662,55 +721,58 @@ class _PatientPageState extends State<PatientPage> {
   }
 
   Widget _hataKarti() => Card(
-        child: Padding(
-          padding: const EdgeInsets.all(18),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
+    child: Padding(
+      padding: const EdgeInsets.all(18),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
             children: [
-              Row(
-                children: [
-                  const Icon(Icons.cloud_off_outlined,
-                      color: Color(0xFF526783), size: 30),
-                  const SizedBox(width: 12),
-                  Expanded(
-                    child: Text(
-                      _hataMesaji ?? 'İlaç listesi getirilemedi.',
-                      style: const TextStyle(fontSize: 16),
-                    ),
-                  ),
-                ],
+              const Icon(
+                Icons.cloud_off_outlined,
+                color: Color(0xFF526783),
+                size: 30,
               ),
-              const SizedBox(height: 12),
-              SizedBox(
-                height: 50,
-                child: FilledButton.tonalIcon(
-                  onPressed: sending ? null : _loadDoses,
-                  icon: const Icon(Icons.refresh),
-                  label: const Text('Tekrar dene'),
-                ),
-              ),
-            ],
-          ),
-        ),
-      );
-
-  Widget _bosListeKarti() => const Card(
-        child: Padding(
-          padding: EdgeInsets.all(18),
-          child: Row(
-            children: [
-              Icon(Icons.inbox_outlined, color: Color(0xFF526783), size: 30),
-              SizedBox(width: 12),
+              const SizedBox(width: 12),
               Expanded(
                 child: Text(
-                  'İlaç listeniz boş. Karekod okutarak ilaç ekleyebilirsiniz.',
-                  style: TextStyle(fontSize: 16),
+                  _hataMesaji ?? 'İlaç listesi getirilemedi.',
+                  style: const TextStyle(fontSize: 16),
                 ),
               ),
             ],
           ),
-        ),
-      );
+          const SizedBox(height: 12),
+          SizedBox(
+            height: 50,
+            child: FilledButton.tonalIcon(
+              onPressed: sending ? null : _loadDoses,
+              icon: const Icon(Icons.refresh),
+              label: const Text('Tekrar dene'),
+            ),
+          ),
+        ],
+      ),
+    ),
+  );
+
+  Widget _bosListeKarti() => const Card(
+    child: Padding(
+      padding: EdgeInsets.all(18),
+      child: Row(
+        children: [
+          Icon(Icons.inbox_outlined, color: Color(0xFF526783), size: 30),
+          SizedBox(width: 12),
+          Expanded(
+            child: Text(
+              'İlaç listeniz boş. Karekod okutarak ilaç ekleyebilirsiniz.',
+              style: TextStyle(fontSize: 16),
+            ),
+          ),
+        ],
+      ),
+    ),
+  );
 
   /// Satırın durum metni. "alınmadı" yerine "alımı onaylanmadı" kullanılır.
   String _durumMetni(DoseItem dose) {
@@ -729,10 +791,7 @@ class _PatientPageState extends State<PatientPage> {
     final sunucuda = dose.sunucudan;
 
     return Card(
-      key: _doseKeys.putIfAbsent(
-        dose.localId,
-            () => GlobalKey(),
-      ),
+      key: _doseKeys.putIfAbsent(dose.localId, () => GlobalKey()),
       shape: RoundedRectangleBorder(
         borderRadius: BorderRadius.circular(20),
         side: BorderSide(
@@ -840,8 +899,8 @@ class _PatientPageState extends State<PatientPage> {
                 // Sunucudaki onay geri alınamaz; onaylanan satırda düğme kapanır.
                 onPressed: sunucuda
                     ? (dose.serverConfirmed || sending
-                        ? null
-                        : () => _confirmServerDose(dose))
+                          ? null
+                          : () => _confirmServerDose(dose))
                     : () => _toggleDemoDose(dose),
                 child: Text(
                   sunucuda

@@ -83,6 +83,13 @@ class NotificationService {
   bool _initialized = false;
   Future<void> _reminderQueue = Future<void>.value();
   final Set<String> _blockedReminderUsers = <String>{};
+  @visibleForTesting
+  void resetForTesting() {
+    _initialized = false;
+    _reminderQueue = Future<void>.value();
+    _blockedReminderUsers.clear();
+    selectedDoseId.value = null;
+  }
 
   void blockUserReminders(String userId) {
     _blockedReminderUsers.add(userId);
@@ -220,21 +227,53 @@ class NotificationService {
 
     final previousIds = await storage.loadManagedDoseIds(userId);
 
+    final disabledIds = await storage.loadDisabledDoseIds(userId);
+
+    final enabledDoses = doses
+        .where((dose) => !disabledIds.contains(dose.id))
+        .toList();
+
     final currentIds = {
-      for (final dose in doses)
+      for (final dose in enabledDoses)
         if (dose.isActive) dose.id,
     };
 
     await storage.saveManagedDoseIds(userId, {...previousIds, ...currentIds});
 
     final results = await syncReminders(
-      doses: doses,
-      managedDoseIds: previousIds,
+      doses: enabledDoses,
+      managedDoseIds: {...previousIds, ...disabledIds},
     );
 
     await storage.saveManagedDoseIds(userId, currentIds);
 
     return results;
+  }
+
+  Future<void> setUserReminderEnabled({
+    required String userId,
+    required int doseId,
+    required bool enabled,
+  }) {
+    return _runReminderOperation(() async {
+      if (userId.trim().isEmpty) {
+        throw ArgumentError('Kullanıcı kimliği boş olamaz.');
+      }
+
+      if (_blockedReminderUsers.contains(userId)) {
+        throw StateError('Kullanıcı oturumu aktif değil.');
+      }
+
+      await ReminderStorage.instance.setReminderEnabled(
+        userId,
+        doseId,
+        enabled,
+      );
+
+      if (!enabled) {
+        await cancelMedication(dailyReminderId(doseId));
+      }
+    });
   }
 
   Future<void> clearUserReminders(String userId) {
@@ -407,7 +446,7 @@ class NotificationService {
           actions: [
             AndroidNotificationAction(
               'snooze_10',
-              '10 dakika ertele',
+              '10 dk sonra hatırlat',
               showsUserInterface: false,
               cancelNotification: true,
             ),
@@ -436,12 +475,10 @@ class NotificationService {
     bool isDemo = true,
   }) async {
     await _prepare();
-    if (id >= _serverIdStart) {
-      final pending = await pendingReminderTimes({id});
+    final pending = await pendingReminderTimes({id});
 
-      if (!pending.containsKey(id)) {
-        return;
-      }
+    if (!pending.containsKey(id)) {
+      return;
     }
     final android = _plugin
         .resolvePlatformSpecificImplementation<
@@ -478,7 +515,7 @@ class NotificationService {
           actions: [
             AndroidNotificationAction(
               'snooze_10',
-              '10 dakika ertele',
+              '10 dk sonra hatırlat',
               showsUserInterface: false,
               cancelNotification: true,
             ),
@@ -496,15 +533,10 @@ class NotificationService {
     );
 
     // The dose can be confirmed while the background action is scheduling.
-    if (await _isTakenToday(id)) {
-      await cancelSnooze(id);
-    }
-    if (id >= _serverIdStart) {
-      final pending = await pendingReminderTimes({id});
+    final pendingAfterSnooze = await pendingReminderTimes({id});
 
-      if (!pending.containsKey(id)) {
-        await cancelSnooze(id);
-      }
+    if (!pendingAfterSnooze.containsKey(id)) {
+      await cancelSnooze(id);
     }
   }
 
