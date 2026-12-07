@@ -1,6 +1,8 @@
 import 'package:flutter/material.dart';
+import '../services/caregiver_management_service.dart';
 import '../services/dose_storage.dart';
 import '../services/notification_service.dart';
+import 'caregiver_management_page.dart';
 import 'medication_app.dart';
 
 class DemoDose {
@@ -21,7 +23,12 @@ class DemoDose {
 }
 
 class PatientPage extends StatefulWidget {
-  const PatientPage({super.key});
+  const PatientPage({
+    super.key,
+    this.caregiverManagementService = const CaregiverManagementService(),
+  });
+
+  final CaregiverManagementService caregiverManagementService;
 
   @override
   State<PatientPage> createState() => _PatientPageState();
@@ -375,6 +382,25 @@ class _PatientPageState extends State<PatientPage> {
           ),
         ),
         const SizedBox(height: 6),
+        SizedBox(
+          height: 52,
+          child: OutlinedButton.icon(
+            key: const Key('patient_manage_caregivers_button'),
+            onPressed: () => Navigator.of(context).push(
+              MaterialPageRoute(
+                builder: (_) => CaregiverManagementPage(
+                  service: widget.caregiverManagementService,
+                ),
+              ),
+            ),
+            icon: const Icon(Icons.group_add_outlined),
+            label: const Text(
+              'Yakın Yönetimi ve Davet',
+              style: TextStyle(fontSize: 16, fontWeight: FontWeight.w700),
+            ),
+          ),
+        ),
+        const SizedBox(height: 10),
         OutlinedButton.icon(
           onPressed: sending ? null : _testNotification,
           icon: const Icon(Icons.notifications_active_outlined),
