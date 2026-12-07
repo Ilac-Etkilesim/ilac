@@ -11,6 +11,8 @@ class FakeMedicationSource implements MedicationSource {
     this.insertError,
     this.setActiveError,
     this.confirmError,
+    this.setScheduledTimeError,
+    this.setScheduledTimeResult = true,
   });
 
   final List<Map<String, dynamic>> rows;
@@ -19,11 +21,14 @@ class FakeMedicationSource implements MedicationSource {
   final Object? insertError;
   final Object? setActiveError;
   final Object? confirmError;
+  final Object? setScheduledTimeError;
+  final bool setScheduledTimeResult;
 
   bool insertCagrildi = false;
   String? pasifeAlinan;
   String? onaylanan;
-
+  String? saatiDegisenIlac;
+  String? yeniSaat;
   @override
   Future<List<Map<String, dynamic>>> fetchMedications({
     required bool activeOnly,
@@ -51,7 +56,22 @@ class FakeMedicationSource implements MedicationSource {
   }
 
   @override
-  Future<Map<String, dynamic>?> confirmDose(String medicationId, {DateTime? date}) async {
+  Future<bool> setScheduledTime(String id, String scheduledTime) async {
+    saatiDegisenIlac = id;
+    yeniSaat = scheduledTime;
+
+    if (setScheduledTimeError != null) {
+      throw setScheduledTimeError!;
+    }
+
+    return setScheduledTimeResult;
+  }
+
+  @override
+  Future<Map<String, dynamic>?> confirmDose(
+    String medicationId, {
+    DateTime? date,
+  }) async {
     if (confirmError != null) throw confirmError!;
     onaylanan = medicationId;
     return {'status': 'ok'};
@@ -66,24 +86,23 @@ Map<String, dynamic> satir({
   bool demo = true,
   String urunAdi = 'Örnek Ürün A',
   List<String> etkenler = const ['demo_etken_a'],
-}) =>
-    {
-      'id': id,
-      'product_gtin': gtin,
-      'dose_label': '1 tablet',
-      'scheduled_time': saat,
-      'active': aktif,
-      'products': {
-        'display_name': urunAdi,
-        'is_demo': demo,
-        'product_ingredients': [
-          for (final e in etkenler)
-            {
-              'ingredients': {'display_name': null, 'normalized_name': e}
-            }
-        ],
-      },
-    };
+}) => {
+  'id': id,
+  'product_gtin': gtin,
+  'dose_label': '1 tablet',
+  'scheduled_time': saat,
+  'active': aktif,
+  'products': {
+    'display_name': urunAdi,
+    'is_demo': demo,
+    'product_ingredients': [
+      for (final e in etkenler)
+        {
+          'ingredients': {'display_name': null, 'normalized_name': e},
+        },
+    ],
+  },
+};
 
 void main() {
   oturumKapisiTestleri();
@@ -119,22 +138,34 @@ void main() {
     });
 
     test('reminderId aynı uuid için her zaman aynı sayıyı verir', () {
-      final a = PatientMedication.fromJson(satir(id: 'f47ac10b-58cc-4372-a567-0e02b2c3d479'));
-      final b = PatientMedication.fromJson(satir(id: 'f47ac10b-58cc-4372-a567-0e02b2c3d479'));
+      final a = PatientMedication.fromJson(
+        satir(id: 'f47ac10b-58cc-4372-a567-0e02b2c3d479'),
+      );
+      final b = PatientMedication.fromJson(
+        satir(id: 'f47ac10b-58cc-4372-a567-0e02b2c3d479'),
+      );
 
       expect(a.reminderId, b.reminderId);
       expect(a.reminderId, greaterThan(0));
     });
 
     test('farklı uuid farklı reminderId verir', () {
-      final a = PatientMedication.fromJson(satir(id: 'f47ac10b-58cc-4372-a567-0e02b2c3d479'));
-      final b = PatientMedication.fromJson(satir(id: '550e8400-e29b-41d4-a716-446655440000'));
+      final a = PatientMedication.fromJson(
+        satir(id: 'f47ac10b-58cc-4372-a567-0e02b2c3d479'),
+      );
+      final b = PatientMedication.fromJson(
+        satir(id: '550e8400-e29b-41d4-a716-446655440000'),
+      );
 
       expect(a.reminderId, isNot(b.reminderId));
     });
 
     test('reminderId bildirim kimliği sınırları içinde kalır', () {
-      for (final id in ['a', 'f47ac10b-58cc-4372-a567-0e02b2c3d479', 'zzzz-9999']) {
+      for (final id in [
+        'a',
+        'f47ac10b-58cc-4372-a567-0e02b2c3d479',
+        'zzzz-9999',
+      ]) {
         final m = PatientMedication.fromJson(satir(id: id));
         expect(m.reminderId, inInclusiveRange(0, 0x3FFFFFFF));
       }
@@ -149,7 +180,12 @@ void main() {
   group('MedicationService — listeleme', () {
     test('satırlar modele çevrilir', () async {
       final service = MedicationService(
-        source: FakeMedicationSource(rows: [satir(), satir(id: 'a2', saat: '20:00:00')]),
+        source: FakeMedicationSource(
+          rows: [
+            satir(),
+            satir(id: 'a2', saat: '20:00:00'),
+          ],
+        ),
       );
       final r = await service.listMedications();
 
@@ -239,6 +275,64 @@ void main() {
       expect(r.message, contains('tamamlanmadı'));
     });
   });
+  group('MedicationService — saat değiştirme', () {
+    test('geçerli saat başarıyla kaydedilir', () async {
+      final fake = FakeMedicationSource();
+      final service = MedicationService(source: fake);
+
+      final r = await service.setScheduledTime('a1', '14:30');
+
+      expect(r.basarili, isTrue);
+      expect(fake.saatiDegisenIlac, 'a1');
+      expect(fake.yeniSaat, '14:30');
+    });
+
+    test('geçersiz saat sunucuya gönderilmez', () async {
+      final fake = FakeMedicationSource();
+      final service = MedicationService(source: fake);
+
+      final r = await service.setScheduledTime('a1', '25:70');
+
+      expect(r.basarili, isFalse);
+      expect(fake.saatiDegisenIlac, isNull);
+    });
+
+    test('kayıt güncellenmezse başarılı denmez', () async {
+      final fake = FakeMedicationSource(setScheduledTimeResult: false);
+      final service = MedicationService(source: fake);
+      final onceki = MedicationService.medicationsChanged.value;
+
+      final r = await service.setScheduledTime('a1', '15:00');
+
+      expect(r.basarili, isFalse);
+      expect(MedicationService.medicationsChanged.value, onceki);
+    });
+
+    test('ağ hatasında başarılı denmez', () async {
+      final fake = FakeMedicationSource(
+        setScheduledTimeError: Exception('SocketException'),
+      );
+      final service = MedicationService(source: fake);
+      final onceki = MedicationService.medicationsChanged.value;
+
+      final r = await service.setScheduledTime('a1', '16:00');
+
+      expect(r.basarili, isFalse);
+      expect(r.status, MedicationOpStatus.sunucuHatasi);
+      expect(MedicationService.medicationsChanged.value, onceki);
+    });
+
+    test('başarılı değişiklik bildirimi tetikler', () async {
+      final fake = FakeMedicationSource();
+      final service = MedicationService(source: fake);
+      final onceki = MedicationService.medicationsChanged.value;
+
+      final r = await service.setScheduledTime('a1', '18:30');
+
+      expect(r.basarili, isTrue);
+      expect(MedicationService.medicationsChanged.value, onceki + 1);
+    });
+  });
 
   group('MedicationService — doz onayı', () {
     test('başarılı onay', () async {
@@ -251,25 +345,29 @@ void main() {
       expect(fake.onaylanan, 'a1');
     });
 
-    test('confirm_dose sunucuda yoksa sunucuHazirDegil döner (#82 öncesi)',
-        () async {
-      final service = MedicationService(
-        source: FakeMedicationSource(
-          confirmError: Exception(
-            'PGRST202: Searched for the function public.confirm_dose',
+    test(
+      'confirm_dose sunucuda yoksa sunucuHazirDegil döner (#82 öncesi)',
+      () async {
+        final service = MedicationService(
+          source: FakeMedicationSource(
+            confirmError: Exception(
+              'PGRST202: Searched for the function public.confirm_dose',
+            ),
           ),
-        ),
-      );
-      final r = await service.confirmDose('a1');
+        );
+        final r = await service.confirmDose('a1');
 
-      expect(r.status, MedicationOpStatus.sunucuHazirDegil);
-      expect(r.basarili, isFalse);
-      expect(r.message, contains('onaylanmadı'));
-    });
+        expect(r.status, MedicationOpStatus.sunucuHazirDegil);
+        expect(r.basarili, isFalse);
+        expect(r.message, contains('onaylanmadı'));
+      },
+    );
 
     test('ağ hatasında onaylandı denmez', () async {
       final service = MedicationService(
-        source: FakeMedicationSource(confirmError: Exception('SocketException')),
+        source: FakeMedicationSource(
+          confirmError: Exception('SocketException'),
+        ),
       );
       final r = await service.confirmDose('a1');
 
@@ -283,7 +381,9 @@ void main() {
       final mesajlar = [
         MedicationService.mapMedicationError(Exception('SocketException')),
         MedicationService.mapMedicationError(Exception('permission denied')),
-        MedicationService.mapMedicationError(Exception('foreign key violation')),
+        MedicationService.mapMedicationError(
+          Exception('foreign key violation'),
+        ),
         MedicationService.mapMedicationError(Exception('bilinmeyen')),
       ];
 
