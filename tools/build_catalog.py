@@ -32,6 +32,9 @@ Yöntem:
      kodlarıdır. Etkileşim kuralları INN → ATC → etken madde yoluyla eşlenebilir; ATC'si olmayan
      maddeler (ör. klavulanik asit yalnız kombinasyonda geçer) adla eşlenmelidir.
   6. Etken madde id'si uuid5(NAMESPACE, "name:<anahtar>"): aynı girdiyle her çalıştırmada aynı id.
+  7. Tek biçim (Issue #63, yalnız kural maddeleri ve denenen kutular): ESANLAM ayrı kayda düşmüş
+     yazımları kanonik Türkçe anahtara bağlar, BOLUNECEK ayraçsız kombinasyonları böler, TEK_BICIM
+     görünen adı tuz eki olmadan sabitler.
 
 Tarihçe: İlk sürüm ilaclardb (CC0) kullanıyordu. O kaynakta etkin madde adları ATC koduna göre
 yazılmış ve bazı gruplarda yanlıştı (Morfia → "Eslikarbazepin", Concor → "Mometazon"); TİTCK
@@ -109,7 +112,55 @@ GENERIC_WORDS = {"various", "combinations", "products", "carbohydrates", "electr
                  "elektrolitler", "karbonhidratlar", "anesthetics", "vitamins", "other",
                  "diuretics", "inhibitor", "inhibitors", "agents"}
 
-SPLIT_RE = re.compile(r"\s*(?:\+|;|/|\n|(?<!\d),(?!\d)|\s+ve\s+|\s+and\s+)\s*", re.IGNORECASE)
+# --- Tek biçim (Issue #63) ---------------------------------------------------------------------
+# Kapsam yalnızca etkileşim kurallarındaki (K01–K24) maddeler ve denenen gerçek kutular; tüm
+# katalog için ayrı görev açılacak (docs/12, bölüm 6). Açık liste, genel kural değil.
+#
+# Aynı maddenin ayrı kayda düşmüş yazımları (dil, tuz adı, yazım hatası) kanonik anahtara bağlanır.
+# Ayrı kalırlarsa check_drug_risk() aynı etken maddeyi tanımaz (clarithromycin + klaritromisin
+# "değerlendirilmedi" döner).
+ESANLAM = {
+    "clarithromycin": "klaritromisin", "klaritromisin laktobiyonat": "klaritromisin",
+    "klaritromisilin": "klaritromisin",
+    "colchicine": "kolsisin",
+    "ciclosporin": "siklosporin",
+    "theophylline": "teofilin", "teofilin anhidrat": "teofilin",
+    "trimethoprim": "trimetoprim",
+    "sulfamethoxazole": "sulfametoksazol",
+    "klopidogrel bisulfat": "klopidogrel",
+    "esomeprazol sodyu": "esomeprazol",
+    "nitrogliserin": "gliseril trinitrat",
+    "isosorbide dinitrate": "izosorbid dinitrat", "isosorbitdinitrat": "izosorbid dinitrat",
+    "isosorbide mononitrate": "izosorbid mononitrat",
+    "tramadolhidroklorur": "tramadol",
+    "azathioprine": "azatioprin",
+    "moclobemid": "moklobemid",
+    "riociguat": "riosiguat",
+}
+# Ayraçsız yazıldığı için tek madde sayılan kombinasyonlar
+BOLUNECEK = {
+    "sulfametoksazol trimetoprim": ["sulfametoksazol", "trimetoprim"],
+    "ornidazol siprofloksasin": ["ornidazol", "siprofloksasin"],
+}
+# Kapsamdaki maddelerin kanonik anahtarı -> görünen ad (küçük harf, tuz eki yok, Türkçe yazım)
+TEK_BICIM = {
+    "allopurinol": "allopurinol", "avanafil": "avanafil", "azatioprin": "azatioprin",
+    "esomeprazol": "esomeprazol", "essitalopram": "essitalopram", "flurbiprofen": "flurbiprofen",
+    "fluoksetin": "fluoksetin", "fluvoksamin": "fluvoksamin", "gemfibrozil": "gemfibrozil",
+    "gliseril trinitrat": "gliseril trinitrat", "itrakonazol": "itrakonazol",
+    "izosorbid dinitrat": "izosorbid dinitrat", "izosorbid mononitrat": "izosorbid mononitrat",
+    "klaritromisin": "klaritromisin", "klopidogrel": "klopidogrel", "klorheksidin": "klorheksidin",
+    "kolsisin": "kolşisin", "linezolid": "linezolid", "lovastatin": "lovastatin",
+    "metotreksat": "metotreksat", "moklobemid": "moklobemid", "omeprazol": "omeprazol",
+    "ornidazol": "ornidazol", "parasetamol": "parasetamol", "rasajilin": "rasajilin",
+    "riosiguat": "riosiguat", "sildenafil": "sildenafil", "simvastatin": "simvastatin",
+    "siklosporin": "siklosporin", "siprofloksasin": "siprofloksasin",
+    "sulfametoksazol": "sülfametoksazol", "tadalafil": "tadalafil", "tamoksifen": "tamoksifen",
+    "teofilin": "teofilin", "tizanidin": "tizanidin", "tramadol": "tramadol",
+    "trimetoprim": "trimetoprim", "vardenafil": "vardenafil",
+}
+
+SPLIT_RE =re.compile(r"\s*(?:\+|;|/|\n|(?<!\d),(?!\d)|\s+ve\s+|\s+and\s+)\s*", re.IGNORECASE)
 PAREN_RE = re.compile(r"\([^)]*\)|\[[^\]]*\]")
 DOSE_RE = re.compile(r"^\d+(?:[.,]\d+)?\s*(?:mg|g|mcg|µg|iu|ui|ml)\b\s*", re.IGNORECASE)
 ATC7_RE = re.compile(r"^[A-Z]\d\d[A-Z][A-Z]\d\d$")
@@ -350,6 +401,8 @@ def main() -> int:
             rejected.append([r["barcode"], r["name"], "tekrar eden barkod (ilk satır kullanıldı)"])
             continue
         parts = keyed_parts(r["ingredient"])
+        # Ayraçsız yazılmış kombinasyonları böl (Issue #63)
+        parts = [sp for k, d in parts for sp in ([(b, b) for b in BOLUNECEK[k]] if k in BOLUNECEK else [(k, d)])]
         if not parts:
             rejected.append([r["barcode"], r["name"], "etkin madde boş"])
             continue
@@ -373,6 +426,9 @@ def main() -> int:
             for b in keys[i + 1:]:
                 if difflib.SequenceMatcher(None, a, b).ratio() >= SIMILARITY:
                     uf.union(a, b)
+    # Tek biçim (Issue #63): kapsamdaki ikiz kayıtları kanonik anahtara bağla
+    for variant, canonical in ESANLAM.items():
+        uf.union(match_key(variant), match_key(canonical))
 
     # 3) Küme → etken madde
     spaced: dict[str, Counter] = defaultdict(Counter)    # küme -> okunabilir anahtar sayıları
@@ -387,6 +443,15 @@ def main() -> int:
             atcs[uf.find(match_key(p["parts"][0][0]))].add(p["atc"])
 
     canon = {root: most_common(c) for root, c in spaced.items()}
+    sabit: dict[str, str] = {}
+    for key in TEK_BICIM:  # kapsamdaki kümelerde kanonik ad sabit
+        root = uf.find(match_key(key))
+        if root in sabit:
+            print(f"HATA: '{sabit[root]}' ve '{key}' aynı kümeye düştü", file=sys.stderr)
+            return 1
+        sabit[root] = key
+        if root in canon:
+            canon[root] = key
     ids = {root: str(uuid.uuid5(NAMESPACE, "name:" + match_key(canon[root]))) for root in spaced}
 
     links: list[tuple[str, str]] = []
@@ -409,7 +474,8 @@ def main() -> int:
         reason = "kategori adı, madde değil" if set(canon[root].split()) & GENERIC_WORDS else ""
         # PostgreSQL dizi biçimi: Supabase CSV içe aktarımı text[] sütununa doğrudan yükler.
         atc_literal = "{" + ",".join(sorted(atcs[root])) + "}"
-        ing_rows.append([ids[root], canon[root], most_common(displays[root]), atc_literal,
+        display = TEK_BICIM.get(canon[root]) or most_common(displays[root])
+        ing_rows.append([ids[root], canon[root], display, atc_literal,
                          "true" if reason else "false", reason])
         if reason:
             review_rows.append([canon[root], reason, product_count[root], " | ".join(samples[root])])

@@ -1,9 +1,12 @@
 import 'package:flutter/material.dart';
 import '../core/gs1_parser.dart';
+import '../models/risk_result.dart';
 import '../services/auth_service.dart';
 import '../services/catalog_service.dart';
 import '../services/medication_service.dart';
 import 'add_medication_sheet.dart';
+import '../services/risk_service.dart';
+import 'alert_history_page.dart';
 import 'caregiver_page.dart';
 import 'login_page.dart';
 import 'patient_page.dart';
@@ -22,6 +25,7 @@ class MedicationApp extends StatelessWidget {
     this.authService = const AuthService(),
     this.catalogService = const CatalogService(),
     this.medicationService = const MedicationService(),
+    this.riskService = const RiskService(),
   });
 
   /// Test veya özel durumlar için başlangıç ekranı override'ı.
@@ -29,6 +33,7 @@ class MedicationApp extends StatelessWidget {
   final AuthService authService;
   final CatalogService catalogService;
   final MedicationService medicationService;
+  final RiskService riskService;
 
   @override
   Widget build(BuildContext context) {
@@ -43,12 +48,14 @@ class MedicationApp extends StatelessWidget {
                 isDemoMode: true,
                 catalogService: catalogService,
                 medicationService: medicationService,
+                riskService: riskService,
               )
             : (authService.isAuthenticated
                 ? HomeShell(
                     isDemoMode: false,
                     catalogService: catalogService,
                     medicationService: medicationService,
+                    riskService: riskService,
                   )
                 : const LoginPage()));
 
@@ -91,12 +98,14 @@ class HomeShell extends StatefulWidget {
     this.authService = const AuthService(),
     this.catalogService = const CatalogService(),
     this.medicationService = const MedicationService(),
+    this.riskService = const RiskService(),
   });
 
   final bool isDemoMode;
   final AuthService authService;
   final CatalogService catalogService;
   final MedicationService medicationService;
+  final RiskService riskService;
 
   @override
   State<HomeShell> createState() => _HomeShellState();
@@ -164,10 +173,20 @@ class _HomeShellState extends State<HomeShell> {
     // "Listeme ekle" yalnızca sunucuya yazabildiğimizde anlamlı; DEMO modunda
     // düğme hiç gösterilmez, çünkü kayıt hiçbir yere gitmez (Issue #62).
     final eklenebilir = widget.medicationService.sunucuyaHazir;
+    // Etkileşim kontrolü yalnızca katalogda karşılığı bulunan bir ürün için
+    // anlamlıdır (Issue #54). Ürün bulunamadıysa ya da katalog sorgulanamadıysa
+    // sunucuya sorulacak bir ürün yok; risk kartı gösterilmez.
+    RiskResult? risk;
+    if (lookupResult.status == CatalogStatus.bulundu ||
+        lookupResult.status == CatalogStatus.degerlendirilmedi) {
+      risk = await widget.riskService.checkGtin(lookupResult.gtin);
+      if (!mounted) return;
+    }
 
     await ScanResultSheet.show(
       context,
       result: lookupResult,
+      risk: risk,
       onRetry: lookupResult.status == CatalogStatus.sorgulanamadi ? _scan : null,
       onAddToList: eklenebilir ? () => _addToList(lookupResult) : null,
     );
@@ -318,6 +337,14 @@ class _HomeShellState extends State<HomeShell> {
                 ),
               ),
             ),
+          IconButton(
+            key: const Key('open_alert_history'),
+            icon: const Icon(Icons.history_rounded),
+            tooltip: 'Uyarı Geçmişi',
+            onPressed: () => Navigator.of(context).push(
+              MaterialPageRoute(builder: (_) => const AlertHistoryPage()),
+            ),
+          ),
           IconButton(
             icon: const Icon(Icons.logout),
             tooltip: 'Çıkış Yap',
