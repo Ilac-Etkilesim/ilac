@@ -33,6 +33,7 @@ Migration'lar ve testler, düz PostgreSQL'de olmayan bazı Supabase parçaların
 | `auth.users` tablosu | Yalnızca `id`, `email`, `raw_user_meta_data`, `created_at` sütunları | `profiles` tablosu buna bağlı; testler buraya test kullanıcısı ekliyor; 003 migration'ının trigger'ı `email` ve `raw_user_meta_data` okuyor |
 | `auth.uid()` | `request.jwt.claims` ayarındaki `sub` alanını döndüren fonksiyon | RLS politikaları "giriş yapan kullanıcı kim?" sorusunu bununla soruyor; testler bu ayarı `set_config` ile kendileri veriyor |
 | `public` şemasındaki varsayılan yetkiler | Yeni tablo/fonksiyon/sequence'lara `anon`, `authenticated`, `service_role` için otomatik yetki | Supabase'te yeni bir tablo bu rollere **açık** başlar; migration'lar bu yüzden `revoke` yazıyor. Taklit etmezsek, unutulmuş bir `revoke` CI'da fark edilmez |
+| `pg_cron` uzantısı (`cron` şeması) | `cron.job` tablosu ve `cron.schedule` / `cron.unschedule` fonksiyonları; aynı adla yeniden zamanlama kaydı günceller, `anon`/`authenticated`'a şema yetkisi yok | 009 migration'ı (#72) onaylanmayan doz kontrolünü pg_cron ile zamanlıyor; uzantı yoksa hata verir. Test görev kaydının varlığını, tekilliğini ve istemcinin erişemediğini doğruluyor. **Taklit görevi çalıştırmaz** (arka plan işçisi ve `cron.job_run_details` yok) |
 
 Son satır önemli: Taklit katmanında varsayılan yetkiler olmadan denendiğinde, 002'den
 `revoke all on public.product_ingredients ...` satırı silinse bile bütün testler **yeşil** kalıyordu.
