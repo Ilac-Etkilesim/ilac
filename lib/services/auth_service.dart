@@ -73,11 +73,18 @@ class AuthService {
 
   /// Yeni hesap açar (Issue #24 devamı).
   ///
-  /// **İki ayrı sonuç vardır ve birbirine karıştırılmamalıdır:**
+  /// **Üç ayrı sonuç vardır ve birbirine karıştırılmamalıdır:**
   /// - [SignUpOutcome.oturumAcildi]: hesap açıldı ve oturum başladı.
   /// - [SignUpOutcome.dogrulamaBekleniyor]: hesap açıldı ama projede e-posta
   ///   doğrulaması açık; kullanıcı doğrulama bağlantısına tıklamadan giriş
   ///   yapamaz. Bu durumda arayüz "giriş yapıldı" dememelidir.
+  /// - [SignUpOutcome.epostaZatenKayitliOlabilir]: e-posta doğrulaması açıkken
+  ///   kayıtlı bir e-postayla tekrar kayıt denenirse Supabase hata dönmez;
+  ///   e-posta sızdırmamak için kimlik listesi boş (`user.identities == []`)
+  ///   sahte bir kullanıcı ve oturumsuz yanıt döner. Hesap açılmamış ve
+  ///   doğrulama e-postası gitmemiştir. Arayüz "hesabınız oluşturuldu"
+  ///   dememeli, e-postanın varlığını da doğrulamayan nötr bir metin
+  ///   göstermelidir.
   ///
   /// Başarısızlıkta anlaşılır Türkçe mesaj içeren [AuthException] fırlatır.
   Future<SignUpResult> signUp({
@@ -100,10 +107,10 @@ class AuthService {
         data: (ad == null || ad.isEmpty) ? null : {'display_name': ad},
       );
 
-      // Oturum döndüyse doğrulama istenmiyor demektir.
-      final outcome = response.session != null
-          ? SignUpOutcome.oturumAcildi
-          : SignUpOutcome.dogrulamaBekleniyor;
+      final outcome = signUpOutcomeFor(
+        oturumVar: response.session != null,
+        kimlikListesiBos: response.user?.identities?.isEmpty ?? false,
+      );
       return SignUpResult(outcome: outcome, user: response.user);
     } on AuthException catch (e) {
       throw AuthException(
@@ -112,6 +119,22 @@ class AuthService {
     } catch (e) {
       throw AuthException('Hesap oluşturulamadı: $e');
     }
+  }
+
+  /// Supabase `signUp` yanıtını [SignUpOutcome] değerine çevirir.
+  ///
+  /// Sıra önemlidir: oturum varsa hesap kesin açılmıştır. Oturum yok ve
+  /// kimlik listesi boşsa bu, doğrulama açıkken kayıtlı e-postayla tekrar
+  /// kayıt denemesidir; hesap açılmamıştır. Geri kalan durum doğrulama
+  /// bekleyen gerçek bir kayıttır.
+  @visibleForTesting
+  static SignUpOutcome signUpOutcomeFor({
+    required bool oturumVar,
+    required bool kimlikListesiBos,
+  }) {
+    if (oturumVar) return SignUpOutcome.oturumAcildi;
+    if (kimlikListesiBos) return SignUpOutcome.epostaZatenKayitliOlabilir;
+    return SignUpOutcome.dogrulamaBekleniyor;
   }
 
   /// Oturumu kapatır.
@@ -194,13 +217,17 @@ class AuthService {
   }
 }
 
-/// [AuthService.signUp] sonucunun iki olası hâli.
+/// [AuthService.signUp] sonucunun üç olası hâli.
 enum SignUpOutcome {
   /// Hesap açıldı ve oturum başladı.
   oturumAcildi,
 
   /// Hesap açıldı ama e-posta doğrulaması bekleniyor. Giriş yapılmadı.
   dogrulamaBekleniyor,
+
+  /// Hesap açılmadı: e-posta büyük olasılıkla zaten kayıtlı. Sunucu e-posta
+  /// sızdırmamak için bunu hata olarak bildirmez; arayüz de bildirmemeli.
+  epostaZatenKayitliOlabilir,
 }
 
 @immutable

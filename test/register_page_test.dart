@@ -179,6 +179,77 @@ void main() {
       expect(find.textContaining('doğrulama bağlantısına'), findsOneWidget);
       expect(find.byKey(const Key('login_submit_button')), findsOneWidget);
     });
+
+    testWidgets(
+        'Kayıtlı e-postayla tekrar kayıtta "hesabınız oluşturuldu" denmez, '
+        'nötr metin gösterilir', (tester) async {
+      final service = FakeAuthService(
+        sonuc: const SignUpResult(
+          outcome: SignUpOutcome.epostaZatenKayitliOlabilir,
+        ),
+      );
+      await tester.pumpWidget(
+        MaterialApp(home: LoginPage(authService: service)),
+      );
+      await tester.pumpAndSettle();
+
+      await dokun(tester, const Key('login_register_button'));
+      await formuDoldur(tester, eposta: 'zaten@example.com');
+      await dokun(tester, const Key('register_submit_button'));
+
+      expect(find.byKey(const Key('login_info_box')), findsOneWidget);
+      expect(find.text(kEpostaZatenKayitliOlabilirMesaji), findsOneWidget);
+      expect(find.textContaining('oluşturuldu'), findsNothing);
+      // E-postanın var olduğu doğrulanmaz.
+      expect(find.textContaining('zaten var'), findsNothing);
+    });
+
+    testWidgets(
+        'Oturum dönünce giriş ekranı yığında kalmaz, geri tuşu girişe dönmez',
+        (tester) async {
+      final service = FakeAuthService(
+        sonuc: const SignUpResult(outcome: SignUpOutcome.oturumAcildi),
+      );
+      final navKey = GlobalKey<NavigatorState>();
+      await tester.pumpWidget(
+        MaterialApp(
+          navigatorKey: navKey,
+          home: LoginPage(authService: service),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      await dokun(tester, const Key('login_register_button'));
+      await formuDoldur(tester);
+      await dokun(tester, const Key('register_submit_button'));
+
+      expect(find.byType(RegisterPage), findsNothing);
+      expect(find.byType(LoginPage), findsNothing);
+      expect(navKey.currentState!.canPop(), isFalse);
+    });
+  });
+
+  group('signUp sonucu eşlemesi', () {
+    test('Oturum varsa hesap açıldı ve giriş yapıldı', () {
+      expect(
+        AuthService.signUpOutcomeFor(oturumVar: true, kimlikListesiBos: true),
+        SignUpOutcome.oturumAcildi,
+      );
+    });
+
+    test('Oturum yok, kimlik listesi boşsa e-posta zaten kayıtlı olabilir', () {
+      expect(
+        AuthService.signUpOutcomeFor(oturumVar: false, kimlikListesiBos: true),
+        SignUpOutcome.epostaZatenKayitliOlabilir,
+      );
+    });
+
+    test('Oturum yok, kimlik varsa doğrulama bekleniyor', () {
+      expect(
+        AuthService.signUpOutcomeFor(oturumVar: false, kimlikListesiBos: false),
+        SignUpOutcome.dogrulamaBekleniyor,
+      );
+    });
   });
 
   group('Kayıt hata metinleri', () {

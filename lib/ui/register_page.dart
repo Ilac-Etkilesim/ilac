@@ -8,6 +8,17 @@ import 'medication_app.dart';
 /// Daha önce kullanıcı girişi olmayan kişiler buradan yeni bir hesap açar.
 /// Projede e-posta doğrulaması açıksa hesap açılır ama oturum başlamaz;
 /// ekran bu iki durumu birbirine karıştırmaz.
+/// Doğrulama bekleyen gerçek kayıt sonrası giriş ekranında gösterilen metin.
+const kDogrulamaBekleniyorMesaji =
+    'Hesabınız oluşturuldu. Giriş yapabilmek için e-posta adresinize '
+    'gönderilen doğrulama bağlantısına tıklayınız.';
+
+/// Kayıtlı e-postayla tekrar kayıt denemesinde gösterilen nötr metin.
+/// E-postanın var olduğunu söylemez.
+const kEpostaZatenKayitliOlabilirMesaji =
+    'Bu e-posta ile daha önce hesap açıldıysa yeni doğrulama e-postası '
+    'gönderilmez. Giriş yapmayı ya da şifrenizi sıfırlamayı deneyiniz.';
+
 class RegisterPage extends StatefulWidget {
   const RegisterPage({
     super.key,
@@ -56,18 +67,26 @@ class _RegisterPageState extends State<RegisterPage> {
       if (!mounted) return;
 
       if (sonuc.oturumVar) {
-        // Doğrulama istenmiyor; hesap açıldı ve oturum başladı.
-        Navigator.of(context).pushReplacement(
+        // Doğrulama istenmiyor; hesap açıldı ve oturum başladı. Bu ekran
+        // giriş ekranının üstüne açıldığı için yalnızca kendini değiştirmek
+        // yetmez: altta giriş ekranı kalır ve geri tuşu oturum açıkken
+        // oraya döner. Çıkıştaki gibi yığının tamamı temizlenir.
+        Navigator.of(context).pushAndRemoveUntil(
           MaterialPageRoute(builder: (_) => const HomeShell(isDemoMode: false)),
+          (route) => false,
         );
         return;
       }
 
+      if (sonuc.outcome == SignUpOutcome.epostaZatenKayitliOlabilir) {
+        // Hesap açılmadı ve doğrulama e-postası gitmedi. Metin e-postanın
+        // kayıtlı olduğunu doğrulamaz; kullanıcı boşuna posta beklemesin.
+        Navigator.of(context).pop(kEpostaZatenKayitliOlabilirMesaji);
+        return;
+      }
+
       // Hesap açıldı ama giriş yapılmadı. "Giriş yapıldı" denmez.
-      Navigator.of(context).pop(
-        'Hesabınız oluşturuldu. Giriş yapabilmek için e-posta adresinize '
-        'gönderilen doğrulama bağlantısına tıklayınız.',
-      );
+      Navigator.of(context).pop(kDogrulamaBekleniyorMesaji);
     } on AuthException catch (e) {
       if (!mounted) return;
       setState(() {
