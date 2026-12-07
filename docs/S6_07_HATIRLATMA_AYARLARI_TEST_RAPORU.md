@@ -12,7 +12,8 @@
 | İnceleyen | Gizem |
 | Tarih | 07.12.2026 |
 | Branch | merve/s6-07-hatirlatma-ayarlari |
-| Commit | 760ce9a |
+| Geliştirme commit'i | 760ce9a |
+| Düzeltme commit'i | 69c0270 |
 | Bağımlılık | S5-06 bildirim entegrasyonu |
 
 ## 2. Görevin Amacı
@@ -29,8 +30,10 @@ Hastanın ilaç hatırlatmalarını kişisel ihtiyaçlarına göre düzenleyebil
 - Hatırlatma tercihleri kullanıcı bazında yerel depolamada saklandı.
 - Bildirim işlemlerinin sıralı yürütülmesi sağlandı.
 - Aynı doza ait tekrarlanan erteleme bildirimlerinin çoğalmasını önleyen kontroller geliştirildi.
+- Günlük hatırlatma saati değiştirildiğinde önceki ertelenmiş bildirimin iptal edilmesi sağlandı.
 - Kilit ekranında ilaç adının gösterilmemesi kuralı korundu.
 - Servis, depolama, bildirim ve kullanıcı arayüzü testleri güncellendi.
+- Tespit edilen erteleme hatasına yönelik otomatik regresyon testi eklendi.
 
 ## 4. Değiştirilen Dosyalar
 
@@ -39,11 +42,11 @@ Hastanın ilaç hatırlatmalarını kişisel ihtiyaçlarına göre düzenleyebil
 | lib/services/medication_service.dart | Hatırlatma saatinin sunucuda güncellenmesi |
 | lib/services/notification_service.dart | Erteleme, bildirim planlama ve iptal kontrolleri |
 | lib/services/reminder_storage.dart | Kullanıcı bazında hatırlatma tercihlerinin saklanması |
-| lib/ui/patient_page.dart | Hatırlatma ayarlarının hasta ekranına eklenmesi |
+| lib/ui/patient_page.dart | Hatırlatma ayarları ve eski ertelenmiş bildirimin iptali |
 | test/medication_service_test.dart | Saat güncelleme ve hata senaryoları |
 | test/notification_service_test.dart | Erteleme, gizlilik ve mükerrer bildirim testleri |
 | test/reminder_storage_test.dart | Hatırlatma tercihlerinin kalıcılık testleri |
-| test/patient_page_test.dart | Hasta ekranı ve doz onayı testleri |
+| test/patient_page_test.dart | Hasta ekranı, doz onayı ve erteleme regresyon testi |
 | test/add_medication_sheet_test.dart | Servis arayüzü uyumluluğu |
 | test/support/mock_pending_notifications.dart | Bekleyen bildirimlerin test ortamında modellenmesi |
 
@@ -58,6 +61,7 @@ Hastanın ilaç hatırlatmalarını kişisel ihtiyaçlarına göre düzenleyebil
 | İlaç bazında hatırlatmanın kapatılması | Başarılı |
 | Hatırlatmanın yeniden etkinleştirilmesi | Başarılı |
 | Aynı doz için mükerrer bildirim kontrolü | Test edilen senaryolarda başarılı |
+| Saat değişikliğinde eski ertelenmiş bildirimin iptali | Otomatik test ve DEMO testi başarılı |
 | Kilit ekranında ilaç adının gizlenmesi | DEMO testi başarılı |
 
 ## 6. Otomatik Test Sonuçları
@@ -65,18 +69,42 @@ Hastanın ilaç hatırlatmalarını kişisel ihtiyaçlarına göre düzenleyebil
 Test komutları:
 
 - `flutter analyze`
+- `flutter test test/patient_page_test.dart`
 - `flutter test`
 
 | Kontrol | Sonuç |
 |---|---|
 | Flutter statik analizi | Sorun bulunmadı |
-| Başarılı otomatik test | 221 |
+| İlk geliştirme sonrası başarılı otomatik test | 221 |
+| Düzeltme sonrası başarılı otomatik test | 222 |
 | Başarısız otomatik test | 0 |
 | Atlanan test | 2 |
-| Görevle ilişkili dört test dosyasındaki test sayısı | 65 |
-| Git diff kontrolü | Boşluk hatası bulunmadı |
+| Hasta ekranı testleri | 13/13 başarılı |
+| Görevle ilişkili dört test dosyasındaki güncel test sayısı | 66 |
+| Yeni regresyon testi | Başarılı |
+| Tüm testlerin çalışma süresi | Yaklaşık 12 saniye |
 
 Atlanan iki test başarılı test sayısına dahil edilmemiştir.
+
+Test sırasında görülen SocketException ve PGRST202 mesajları, bilinçli olarak oluşturulan ağ ve sunucu hata senaryolarına aittir. Bu senaryolarda uygulamanın hatalı doz onayı oluşturmaması doğrulanmıştır.
+
+### 6.1. Regresyon Testi
+
+Eklenen test:
+
+`DEMO hatirlatma saati degisince eski erteleme iptal edilir`
+
+Test kapsamında:
+
+- Günlük hatırlatma oluşturuldu.
+- Bildirim ertelendi.
+- Günlük ve ertelenmiş bildirimlerin planlandığı doğrulandı.
+- Günlük hatırlatma saati değiştirildi.
+- Yeni günlük bildirimin korunduğu doğrulandı.
+- Eski ertelenmiş bildirimin iptal edildiği doğrulandı.
+- Günlük doz onay sayacının 0/4 olarak kaldığı doğrulandı.
+
+Sonuç: Başarılı.
 
 ## 7. Emülatör Test Ortamı
 
@@ -133,16 +161,59 @@ Sonuç: Test edilen saat değiştirme senaryosunda başarılı.
 
 Sonuç: DEMO modunda başarılı.
 
+### T08 — Ertelenmiş bildirim beklerken hatırlatma saatinin değiştirilmesi
+
+**İlk test:**
+
+- Örnek İlaç A için 15.15 saatinde bildirim alındı.
+- Bildirim 10 dakika ertelendi.
+- Günlük hatırlatma saati 15.20 olarak değiştirildi.
+- Yeni saatte bildirim alındı.
+- Önceki ertelenmiş bildirim 15.25 saatinde tekrar geldi.
+
+İlk sonuç: Başarısız.
+
+**Tespit edilen hata:**
+
+DEMO modunda günlük hatırlatma saati değiştirildiğinde önceki ertelenmiş bildirimin iptal edilmediği tespit edildi.
+
+**Uygulanan çözüm:**
+
+`lib/ui/patient_page.dart` dosyasında, günlük hatırlatma başarıyla yeniden planlandığında ve saat değişikliği gerçekleştiğinde `cancelSnooze()` metodunun çağrılması sağlandı.
+
+Bu değişiklik ile yeni günlük hatırlatma korunurken önceki ertelenmiş bildirimin iptal edilmesi hedeflendi.
+
+**Düzeltme sonrası tekrar testi:**
+
+- Günlük hatırlatma saati değiştirildi.
+- Yeni günlük bildirimin geldiği gözlemlendi.
+- Bildirim ertelendi ve günlük hatırlatma saati tekrar değiştirildi.
+- Önceki ertelenmiş bildirimin planlanan zamanda gelmediği kullanıcı tarafından doğrulandı.
+- Aynı senaryo otomatik regresyon testiyle de doğrulandı.
+
+Nihai sonuç: Başarılı.
+
+### T09 — Eski günlük bildirimin iptalinin tekrar doğrulanması
+
+Düzeltme sonrasında Örnek İlaç A için hatırlatma saati 15.38'den 15.42'ye değiştirildi.
+
+Kullanıcı gözlemine göre eski günlük bildirim gelmedi. Yeni bildirim 15.42'de alındı. Ekran görüntüsünde yeni hatırlatma saati ve 0/4 doz onay durumu görüntülendi.
+
+Sonuç: Başarılı.
+
 ## 9. Güvenlik ve Gizlilik
 
 - Bildirim içeriğinde ilaç adı yerine genel hatırlatma mesajı kullanıldı.
 - Erteleme işlemi ilaç alım onayı olarak değerlendirilmedi.
 - Hatırlatmanın kapatılması ilacın hasta listesinden kaldırılmasına neden olmadı.
 - Hatırlatma tercihleri kullanıcı bazında ayrıştırıldı.
+- Hatırlatma saati değiştirildiğinde önceki ertelenmiş bildirimin iptal edilmesi sağlandı.
 - Mevcut #59 bildirim güvenilirliği kurallarının korunması hedeflendi.
 - Uygulama tıbbi doz değişikliği veya tedavi önerisi sunmamaktadır.
 
 ## 10. Git ve Sürüm Kontrolü
+
+### 10.1. Geliştirme Commit'i
 
 Commit: `760ce9a`
 
@@ -156,9 +227,40 @@ Commit mesajı:
 | Eklenen satır | 1037 |
 | Silinen satır | 353 |
 
-Satır değişikliklerine Dart biçimlendirme işlemleri de dahildir.
+### 10.2. Düzeltme Commit'i
 
-Yerel çalışma ortamına ait `analysis_options.yaml` ve `android/gradle.properties` değişiklikleri görev commit'ine dahil edilmemiştir.
+Commit: `69c0270`
+
+Commit mesajı:
+
+`fix(reminders): cancel stale snooze when reminder time changes (#104)`
+
+| Ölçüm | Değer |
+|---|---:|
+| Değiştirilen dosya | 2 |
+| Eklenen satır | 75 |
+| Silinen satır | 0 |
+
+### 10.3. Test Raporu İlk Sürümü
+
+Commit: `fa5ae1c`
+
+Commit mesajı:
+
+`docs: add S6-07 reminder settings test report (#104)`
+
+### 10.4. Kod Geliştirme Commit'lerinin Toplamı
+
+| Ölçüm | Değer |
+|---|---:|
+| Benzersiz değiştirilen kod ve test dosyası | 10 |
+| Commit bazında toplam eklenen satır | 1112 |
+| Commit bazında toplam silinen satır | 353 |
+| Eklenen regresyon testi | 1 |
+
+Satır değişikliklerine Dart biçimlendirme işlemleri de dahildir. Rapor dosyasının satırları kod geliştirme ölçümlerine dahil edilmemiştir.
+
+Yerel çalışma ortamına ait `analysis_options.yaml` ve `android/gradle.properties` değişiklikleri görev commit'lerine dahil edilmemiştir.
 
 ## 11. Sınırlılıklar ve Kalan Doğrulamalar
 
@@ -166,7 +268,6 @@ Yerel çalışma ortamına ait `analysis_options.yaml` ve `android/gradle.proper
 - Hatırlatma açma ve kapatma tercihleri yerel olarak saklanmaktadır. Cihazlar arası senkronizasyon doğrulanmamıştır.
 - Manuel bildirim testleri Android emülatöründe ve DEMO modunda gerçekleştirilmiştir.
 - Fiziksel cihaz testi henüz yapılmamıştır.
-- Ertelenmiş bir bildirim beklerken günlük hatırlatma saatinin tekrar değiştirilmesi ayrıca doğrulanmalıdır.
 - Atlanan iki otomatik testin nedenleri ayrıca incelenmelidir.
 - Önceki sprintin bağımlı geliştirmeleri dev branch'ine birleşmeden doğrudan dev hedefli PR açılmamıştır.
 - GitHub push, Pull Request ve ekip incelemesi henüz tamamlanmamıştır.
@@ -175,9 +276,17 @@ Yerel çalışma ortamına ait `analysis_options.yaml` ve `android/gradle.proper
 
 S6-07 kapsamında hatırlatma saatini değiştirme, 10 dakika erteleme, ilaç bazında hatırlatmayı kapatma ve yeniden açma özellikleri geliştirilmiştir.
 
-Otomatik testlerde 221 başarılı sonuç elde edilmiş ve Flutter statik analizinde sorun bulunmamıştır. DEMO emülatör testlerinde temel kullanıcı senaryoları başarılı sonuçlanmıştır.
+Manuel testler sırasında günlük hatırlatma saati değiştirildiğinde eski ertelenmiş bildirimin iptal edilmediği tespit edilmiştir. İlgili hata giderilmiş, otomatik regresyon testi eklenmiş ve Android emülatöründe başarılı tekrar testi gerçekleştirilmiştir.
 
-Canlı sunucu doğrulaması, kalan test senaryoları ve ekip incelemesi tamamlandıktan sonra görevin nihai kabul değerlendirmesi yapılacaktır.
+Güncel otomatik test sonuçları:
+
+- Başarılı: 222
+- Başarısız: 0
+- Atlanan: 2
+
+Flutter statik analizinde sorun bulunmamıştır. DEMO emülatöründe test edilen hatırlatma senaryoları başarılı sonuçlanmıştır.
+
+Canlı sunucu doğrulaması, bağımlı geliştirmelerin entegrasyonu ve ekip incelemesi tamamlandıktan sonra görevin nihai kabul değerlendirmesi yapılacaktır.
 
 **Hazırlayan:** Merve Bayraktar
 
