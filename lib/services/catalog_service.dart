@@ -154,11 +154,24 @@ class CatalogService {
     }
   }
 
-  /// Kullanılacak kaynak; Supabase başlatılmamışsa null.
+  /// Açık bir oturum var mı? Katalog tabloları yalnızca `authenticated`
+  /// rolüne açıktır; oturum yokken sorgu atmak kesin olarak yetki hatası
+  /// döndürür, bu yüzden istek hiç gönderilmez.
+  static bool get hasSession {
+    try {
+      return Supabase.instance.client.auth.currentUser != null;
+    } catch (_) {
+      return false;
+    }
+  }
+
+  /// Kullanılacak kaynak; Supabase başlatılmamışsa veya oturum yoksa null.
   CatalogSource? get source {
     if (_sourceOverride != null) return _sourceOverride;
     try {
-      return SupabaseCatalogSource(Supabase.instance.client);
+      final client = Supabase.instance.client;
+      if (client.auth.currentUser == null) return null;
+      return SupabaseCatalogSource(client);
     } catch (_) {
       return null;
     }
@@ -182,8 +195,11 @@ class CatalogService {
       return CatalogResult(
         status: CatalogStatus.sorgulanamadi,
         gtin: gtin,
-        reason: 'Katalog bağlantısı yapılandırılmadı (DEMO modu). '
-            'Kontrol tamamlanamadı.',
+        reason: isConfigured
+            ? 'Katalog sorgusu için oturum açılmalı (DEMO modu). '
+                'Kontrol tamamlanamadı.'
+            : 'Katalog bağlantısı yapılandırılmadı (DEMO modu). '
+                'Kontrol tamamlanamadı.',
       );
     }
 
