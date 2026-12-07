@@ -2,9 +2,11 @@ import 'package:flutter/material.dart';
 import '../core/gs1_parser.dart';
 import '../models/risk_result.dart';
 import '../services/auth_service.dart';
+import '../services/caregiver_management_service.dart';
 import '../services/catalog_service.dart';
 import '../services/risk_service.dart';
 import 'alert_history_page.dart';
+import 'caregiver_management_page.dart';
 import 'caregiver_page.dart';
 import 'login_page.dart';
 import 'patient_page.dart';
@@ -22,6 +24,7 @@ class MedicationApp extends StatelessWidget {
     this.authService = const AuthService(),
     this.catalogService = const CatalogService(),
     this.riskService = const RiskService(),
+    this.caregiverManagementService = const CaregiverManagementService(),
   });
 
   /// Test veya özel durumlar için başlangıç ekranı override'ı.
@@ -29,6 +32,7 @@ class MedicationApp extends StatelessWidget {
   final AuthService authService;
   final CatalogService catalogService;
   final RiskService riskService;
+  final CaregiverManagementService caregiverManagementService;
 
   @override
   Widget build(BuildContext context) {
@@ -43,12 +47,14 @@ class MedicationApp extends StatelessWidget {
                 isDemoMode: true,
                 catalogService: catalogService,
                 riskService: riskService,
+                caregiverManagementService: caregiverManagementService,
               )
             : (authService.isAuthenticated
                 ? HomeShell(
                     isDemoMode: false,
                     catalogService: catalogService,
                     riskService: riskService,
+                    caregiverManagementService: caregiverManagementService,
                   )
                 : const LoginPage()));
 
@@ -91,12 +97,14 @@ class HomeShell extends StatefulWidget {
     this.authService = const AuthService(),
     this.catalogService = const CatalogService(),
     this.riskService = const RiskService(),
+    this.caregiverManagementService = const CaregiverManagementService(),
   });
 
   final bool isDemoMode;
   final AuthService authService;
   final CatalogService catalogService;
   final RiskService riskService;
+  final CaregiverManagementService caregiverManagementService;
 
   @override
   State<HomeShell> createState() => _HomeShellState();
@@ -215,6 +223,19 @@ class _HomeShellState extends State<HomeShell> {
               ),
             ),
           IconButton(
+            key: const Key('open_caregiver_management'),
+            icon: const Icon(Icons.group_add_outlined),
+            tooltip: 'Yakın Yönetimi',
+            constraints: const BoxConstraints(minWidth: 48, minHeight: 48),
+            onPressed: () => Navigator.of(context).push(
+              MaterialPageRoute(
+                builder: (_) => CaregiverManagementPage(
+                  service: widget.caregiverManagementService,
+                ),
+              ),
+            ),
+          ),
+          IconButton(
             key: const Key('open_alert_history'),
             icon: const Icon(Icons.history_rounded),
             tooltip: 'Uyarı Geçmişi',
@@ -231,7 +252,12 @@ class _HomeShellState extends State<HomeShell> {
       ),
       body: IndexedStack(
         index: selectedIndex,
-        children: const [PatientPage(), CaregiverPage()],
+        children: [
+          PatientPage(
+            caregiverManagementService: widget.caregiverManagementService,
+          ),
+          const CaregiverPage(),
+        ],
       ),
       floatingActionButtonLocation: FloatingActionButtonLocation.centerFloat,
       floatingActionButton: selectedIndex == 0
