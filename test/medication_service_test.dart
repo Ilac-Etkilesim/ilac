@@ -1,0 +1,305 @@
+import 'package:flutter_test/flutter_test.dart';
+import 'package:ilac_yakinlik_takip/models/patient_medication.dart';
+import 'package:ilac_yakinlik_takip/services/medication_service.dart';
+
+/// Testlerde Supabase yerine kullanılan sahte kaynak.
+class FakeMedicationSource implements MedicationSource {
+  FakeMedicationSource({
+    this.rows = const [],
+    this.insertResult,
+    this.listError,
+    this.insertError,
+    this.setActiveError,
+    this.confirmError,
+  });
+
+  final List<Map<String, dynamic>> rows;
+  final Map<String, dynamic>? insertResult;
+  final Object? listError;
+  final Object? insertError;
+  final Object? setActiveError;
+  final Object? confirmError;
+
+  bool insertCagrildi = false;
+  String? pasifeAlinan;
+  String? onaylanan;
+
+  @override
+  Future<List<Map<String, dynamic>>> fetchMedications({
+    required bool activeOnly,
+  }) async {
+    if (listError != null) throw listError!;
+    return rows;
+  }
+
+  @override
+  Future<Map<String, dynamic>?> insertMedication({
+    required String patientId,
+    required String productGtin,
+    required String doseLabel,
+    required String scheduledTime,
+  }) async {
+    insertCagrildi = true;
+    if (insertError != null) throw insertError!;
+    return insertResult;
+  }
+
+  @override
+  Future<void> setActive(String id, bool active) async {
+    if (setActiveError != null) throw setActiveError!;
+    pasifeAlinan = id;
+  }
+
+  @override
+  Future<Map<String, dynamic>?> confirmDose(String medicationId, {DateTime? date}) async {
+    if (confirmError != null) throw confirmError!;
+    onaylanan = medicationId;
+    return {'status': 'ok'};
+  }
+}
+
+Map<String, dynamic> satir({
+  String id = 'a1',
+  String gtin = '99990000000008',
+  String saat = '08:00:00',
+  bool aktif = true,
+  bool demo = true,
+  String urunAdi = 'Örnek Ürün A',
+  List<String> etkenler = const ['demo_etken_a'],
+}) =>
+    {
+      'id': id,
+      'product_gtin': gtin,
+      'dose_label': '1 tablet',
+      'scheduled_time': saat,
+      'active': aktif,
+      'products': {
+        'display_name': urunAdi,
+        'is_demo': demo,
+        'product_ingredients': [
+          for (final e in etkenler)
+            {
+              'ingredients': {'display_name': null, 'normalized_name': e}
+            }
+        ],
+      },
+    };
+
+void main() {
+  group('PatientMedication modeli', () {
+    test('iç içe ürün ve etken maddeler ayrıştırılır', () {
+      final m = PatientMedication.fromJson(
+        satir(etkenler: ['parasetamol', 'kafein']),
+      );
+
+      expect(m.productName, 'Örnek Ürün A');
+      expect(m.ingredients, ['parasetamol', 'kafein']);
+      expect(m.isDemo, isTrue);
+    });
+
+    test('saat HH:mm biçimine kırpılır ve ayrıştırılır', () {
+      final m = PatientMedication.fromJson(satir(saat: '08:30:00'));
+
+      expect(m.scheduledTime, '08:30');
+      expect(m.timeOfDay?.hour, 8);
+      expect(m.timeOfDay?.minute, 30);
+    });
+
+    test('bozuk saat null döner — yanlış saate hatırlatma kurulmaz', () {
+      final m = PatientMedication.fromJson(satir(saat: 'abc'));
+      expect(m.timeOfDay, isNull);
+    });
+
+    test('aynı etken madde iki kez listelenmez', () {
+      final m = PatientMedication.fromJson(
+        satir(etkenler: ['parasetamol', 'Parasetamol']),
+      );
+      expect(m.ingredients, hasLength(1));
+    });
+
+    test('reminderId aynı uuid için her zaman aynı sayıyı verir', () {
+      final a = PatientMedication.fromJson(satir(id: 'f47ac10b-58cc-4372-a567-0e02b2c3d479'));
+      final b = PatientMedication.fromJson(satir(id: 'f47ac10b-58cc-4372-a567-0e02b2c3d479'));
+
+      expect(a.reminderId, b.reminderId);
+      expect(a.reminderId, greaterThan(0));
+    });
+
+    test('farklı uuid farklı reminderId verir', () {
+      final a = PatientMedication.fromJson(satir(id: 'f47ac10b-58cc-4372-a567-0e02b2c3d479'));
+      final b = PatientMedication.fromJson(satir(id: '550e8400-e29b-41d4-a716-446655440000'));
+
+      expect(a.reminderId, isNot(b.reminderId));
+    });
+
+    test('reminderId bildirim kimliği sınırları içinde kalır', () {
+      for (final id in ['a', 'f47ac10b-58cc-4372-a567-0e02b2c3d479', 'zzzz-9999']) {
+        final m = PatientMedication.fromJson(satir(id: id));
+        expect(m.reminderId, inInclusiveRange(0, 0x3FFFFFFF));
+      }
+    });
+
+    test('etken madde yoksa boş liste döner (yok değil, kayıtlı değil)', () {
+      final m = PatientMedication.fromJson(satir(etkenler: []));
+      expect(m.ingredients, isEmpty);
+    });
+  });
+
+  group('MedicationService — listeleme', () {
+    test('satırlar modele çevrilir', () async {
+      final service = MedicationService(
+        source: FakeMedicationSource(rows: [satir(), satir(id: 'a2', saat: '20:00:00')]),
+      );
+      final r = await service.listMedications();
+
+      expect(r.basarili, isTrue);
+      expect(r.items, hasLength(2));
+      expect(r.items.last.scheduledTime, '20:00');
+    });
+
+    test('ağ hatası sunucuHatasi döner, boş liste gibi davranmaz', () async {
+      final service = MedicationService(
+        source: FakeMedicationSource(
+          listError: Exception('SocketException: Failed host lookup'),
+        ),
+      );
+      final r = await service.listMedications();
+
+      expect(r.status, MedicationOpStatus.sunucuHatasi);
+      expect(r.basarili, isFalse);
+      expect(r.message, contains('bağlanılamadı'));
+    });
+
+    test('yetki hatası oturumGerekli döner', () async {
+      final service = MedicationService(
+        source: FakeMedicationSource(listError: Exception('permission denied')),
+      );
+      final r = await service.listMedications();
+
+      expect(r.status, MedicationOpStatus.oturumGerekli);
+    });
+
+    test('Supabase yapılandırılmamışsa istisna fırlatmaz', () async {
+      const service = MedicationService();
+      final r = await service.listMedications();
+
+      expect(r.status, MedicationOpStatus.yapilandirilmamis);
+      expect(r.message, contains('DEMO'));
+    });
+  });
+
+  group('MedicationService — ekleme', () {
+    test('aynı ürün zaten aktifse sunucuya hiç gidilmez', () async {
+      final fake = FakeMedicationSource(rows: [satir()]);
+      final service = MedicationService(source: fake);
+
+      final r = await service.addMedication(
+        productGtin: '99990000000008',
+        doseLabel: '1 tablet',
+        scheduledTime: '09:00',
+      );
+
+      expect(r.status, MedicationOpStatus.zatenEkli);
+      expect(fake.insertCagrildi, isFalse);
+      expect(r.message, contains('zaten var'));
+    });
+
+    test('yapılandırma yoksa "eklendi" denmez', () async {
+      const service = MedicationService();
+      final r = await service.addMedication(
+        productGtin: '99990000000008',
+        doseLabel: '1 tablet',
+        scheduledTime: '09:00',
+      );
+
+      expect(r.basarili, isFalse);
+      expect(r.message, contains('eklenmedi'));
+    });
+  });
+
+  group('MedicationService — pasife alma', () {
+    test('başarılı', () async {
+      final fake = FakeMedicationSource();
+      final service = MedicationService(source: fake);
+
+      final r = await service.setActive('a1', false);
+
+      expect(r.basarili, isTrue);
+      expect(fake.pasifeAlinan, 'a1');
+    });
+
+    test('hata durumunda başarılı denmez', () async {
+      final service = MedicationService(
+        source: FakeMedicationSource(setActiveError: Exception('timeout')),
+      );
+      final r = await service.setActive('a1', false);
+
+      expect(r.basarili, isFalse);
+      expect(r.message, contains('tamamlanmadı'));
+    });
+  });
+
+  group('MedicationService — doz onayı', () {
+    test('başarılı onay', () async {
+      final fake = FakeMedicationSource();
+      final service = MedicationService(source: fake);
+
+      final r = await service.confirmDose('a1');
+
+      expect(r.basarili, isTrue);
+      expect(fake.onaylanan, 'a1');
+    });
+
+    test('confirm_dose sunucuda yoksa sunucuHazirDegil döner (#82 öncesi)',
+        () async {
+      final service = MedicationService(
+        source: FakeMedicationSource(
+          confirmError: Exception(
+            'PGRST202: Searched for the function public.confirm_dose',
+          ),
+        ),
+      );
+      final r = await service.confirmDose('a1');
+
+      expect(r.status, MedicationOpStatus.sunucuHazirDegil);
+      expect(r.basarili, isFalse);
+      expect(r.message, contains('onaylanmadı'));
+    });
+
+    test('ağ hatasında onaylandı denmez', () async {
+      final service = MedicationService(
+        source: FakeMedicationSource(confirmError: Exception('SocketException')),
+      );
+      final r = await service.confirmDose('a1');
+
+      expect(r.basarili, isFalse);
+      expect(r.message, contains('tamamlanmadı'));
+    });
+  });
+
+  group('MedicationService — tıbbi/veri dili', () {
+    test('hiçbir hata metni işlemi başarılı göstermez', () {
+      final mesajlar = [
+        MedicationService.mapMedicationError(Exception('SocketException')),
+        MedicationService.mapMedicationError(Exception('permission denied')),
+        MedicationService.mapMedicationError(Exception('foreign key violation')),
+        MedicationService.mapMedicationError(Exception('bilinmeyen')),
+      ];
+
+      for (final m in mesajlar) {
+        final lower = m.toLowerCase();
+        expect(lower, isNot(contains('eklendi')));
+        expect(lower, isNot(contains('onaylandı')));
+        expect(lower, isNot(contains('kaydedildi')));
+      }
+    });
+
+    test('katalogda olmayan ürün için açık mesaj', () {
+      final m = MedicationService.mapMedicationError(
+        Exception('23503 foreign key violation'),
+      );
+      expect(m, contains('katalogda bulunamadı'));
+      expect(m, contains('eklenmedi'));
+    });
+  });
+}

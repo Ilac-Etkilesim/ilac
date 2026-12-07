@@ -47,8 +47,8 @@ do $$ begin
 
   assert exists (select 1 from public.interaction_rules r
                  join public.ingredients i on i.id in (r.ingredient_a_id, r.ingredient_b_id)
-                 where r.source_reference like '[#53 K10]%' and i.normalized_name = 'trimethoprim'),
-    '1f: ATC''si boş "trimethoprim" kaydı adla K10''a bağlanmalı';
+                 where r.source_reference like '[#53 K10]%' and i.normalized_name in ('trimethoprim', 'trimetoprim')),
+    '1f: ATC''si boş trimetoprim kaydı adla K10''a bağlanmalı';
 
   assert not exists (select 1 from public.interaction_rules r
                      join public.ingredients i on i.id in (r.ingredient_a_id, r.ingredient_b_id)
@@ -69,28 +69,34 @@ select v.rol,
         from public.products p
         join public.product_ingredients pi on pi.product_gtin = p.gtin
         join public.ingredients i on i.id = pi.ingredient_id
-        where i.normalized_name = v.madde and not p.is_demo and p.license_status = 'aktif'
+        where i.normalized_name = any (v.madde::text[]) and not p.is_demo and p.license_status = 'aktif'
           and (select count(*) from public.product_ingredients x where x.product_gtin = p.gtin) = v.madde_sayisi
         order by p.gtin limit 1)
 from (values
-  ('simvastatin',    'simvastatin',              1),
-  ('klaritromisin',  'klaritromisin',            1),
-  ('nitrat',         'isosorbide mononitrate',   1),
-  ('sildenafil',     'sildenafil',               1),
-  ('metotreksat',    'metotreksat',              1),
-  ('kotrimoksazol',  'trimethoprim',             2),  -- sülfametoksazol + trimetoprim
-  ('tizanidin',      'tizanidin',                1),
-  ('ornidazol_sipro','ornidazol siprofloksasin', 1),
-  ('kolsisin',       'kolsisin',                 1),
-  ('parasetamol',    'parasetamol',              1)
+  -- tek biçim (#63) öncesi ve sonrası adlar birlikte: test iki durumda da çalışır
+  ('simvastatin',    '{simvastatin}',                                 1),
+  ('klaritromisin',  '{klaritromisin}',                               1),
+  ('nitrat',         '{isosorbide mononitrate,izosorbid mononitrat}', 1),
+  ('sildenafil',     '{sildenafil}',                                  1),
+  ('metotreksat',    '{metotreksat}',                                 1),
+  ('kotrimoksazol',  '{trimethoprim,trimetoprim}',                    2),  -- sülfametoksazol + trimetoprim
+  ('tizanidin',      '{tizanidin}',                                   1),
+  ('ornidazol_sipro','{ornidazol siprofloksasin}',                    1),
+  ('kolsisin',       '{kolsisin}',                                    1),
+  ('parasetamol',    '{parasetamol}',                                 1)
 ) as v(rol, madde, madde_sayisi);
 
--- ornidazol siprofloksasin ürünlerinin hepsi askıda; ruhsat durumu kontrolü etkilemez
+-- ornidazol-siprofloksasin ürünlerinin hepsi askıda (ruhsat durumu kontrolü etkilemez).
+-- Tek biçim (#63) sonrası bu ürünler iki ayrı maddeye (ornidazol + siprofloksasin) bağlı.
 update _urun set gtin = (
   select p.gtin from public.products p
-  join public.product_ingredients pi on pi.product_gtin = p.gtin
-  join public.ingredients i on i.id = pi.ingredient_id
-  where i.normalized_name = 'ornidazol siprofloksasin' and not p.is_demo
+  where not p.is_demo
+    and (exists (select 1 from public.product_ingredients pi join public.ingredients i on i.id = pi.ingredient_id
+                 where pi.product_gtin = p.gtin and i.normalized_name = 'ornidazol siprofloksasin')
+         or (exists (select 1 from public.product_ingredients pi join public.ingredients i on i.id = pi.ingredient_id
+                     where pi.product_gtin = p.gtin and i.normalized_name = 'ornidazol')
+             and exists (select 1 from public.product_ingredients pi join public.ingredients i on i.id = pi.ingredient_id
+                         where pi.product_gtin = p.gtin and i.normalized_name = 'siprofloksasin')))
   order by p.gtin limit 1)
 where rol = 'ornidazol_sipro' and gtin is null;
 

@@ -60,8 +60,10 @@ Gerçek TİTCK kataloğu lisans nedeniyle repoya girmiyor (docs/12). Etkileşim 
 boş veritabanında hiçbir kural üretmez. CI bu yüzden seed'lerden önce küçük bir test kataloğu yükler:
 
 - Ürünler **kurgusal**: barkodlar `99981` ile başlar, adlar "TEST ... (kurgusal)".
-- Etken madde kayıtları gerçek katalogdaki adları, ATC kodlarını ve id'leri taşır; seed'ler ve testler
-  gerçek katalogdaki gibi eşleşir.
+- Etken madde kayıtları, tek biçim (#63) sonrası gerçek katalogdaki adları, ATC kodlarını ve id'leri
+  taşır; seed'ler ve testler gerçek katalogdaki gibi eşleşir.
+- `etken_madde_tek_bicim` testi denenen gerçek kutuları barkoduyla arar; barkod katalogda yoksa
+  (CI) test kataloğundaki kurgusal karşılığını kullanır. Karşılıklar `test_katalog.sql`'de not edildi.
 - Yeni bir kural seti ya da katalog isteyen bir test eklenirse ihtiyaç duyduğu maddeler buraya eklenmeli.
 
 Gerçek katalogla kontrol yine ilac-dev'de, seed'ler uygulandıktan sonra aynı test dosyalarıyla yapılır.
@@ -86,6 +88,8 @@ docker run -d --name sqltest -e POSTGRES_PASSWORD=postgres -p 5432:5432 postgres
 export PGHOST=localhost PGUSER=postgres PGPASSWORD=postgres PGDATABASE=postgres
 psql -v ON_ERROR_STOP=1 -X -q -f supabase/ci/supabase_taklit.sql
 for f in $(ls supabase/migrations/*.sql | LC_ALL=C sort); do psql -v ON_ERROR_STOP=1 -X -q -f "$f"; done
+psql -v ON_ERROR_STOP=1 -X -q -f supabase/ci/test_katalog.sql
+for f in $(ls supabase/seed/*.sql | LC_ALL=C sort); do psql -v ON_ERROR_STOP=1 -X -q -f "$f"; done
 for f in $(ls supabase/tests/*.sql | LC_ALL=C sort); do psql -v ON_ERROR_STOP=1 -X -q -f "$f"; done
 docker rm -f sqltest
 ```
