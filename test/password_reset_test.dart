@@ -222,7 +222,6 @@ void main() {
       await _tap(tester, find.byKey(const Key('reset_change_email_button')));
       expect(find.text('Adım 1 / 3'), findsOneWidget);
     });
-  });
 
     testWidgets('kod doğrulandıktan sonra geri dönülürse oturum kapatılır',
         (tester) async {
