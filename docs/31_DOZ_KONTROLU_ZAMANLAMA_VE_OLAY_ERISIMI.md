@@ -4,7 +4,7 @@
 **Teknik gözden geçiren:** Eray
 **Dayandığı iş:** #71 / docs/27 (Ali — olay kaydı ve kontrol fonksiyonu)
 **Dosyalar:**
-- `supabase/migrations/20261207_009_unconfirmed_dose_schedule.sql` — migration
+- `supabase/migrations/20261208_009_unconfirmed_dose_schedule.sql` — migration
 - `supabase/tests/unconfirmed_dose_schedule.sql` — senaryo testleri (kendi kurgusal verisiyle çalışır, sonda rollback)
 - `supabase/ci/supabase_taklit.sql`, `supabase/ci/README.md` — CI için en küçük `pg_cron` taklidi
 
@@ -101,8 +101,11 @@ Bu ekipçe istenmeyen bir davranışsa ayrı bir iş olarak ele alınmalı.
    *ilac-dev'de doğrulanacak:* uzantının hangi şemaya kurulduğu ve `postgres`'in `cron.job` tablosunu okuyup
    `cron.schedule` çağırabildiği. SQL ile açmak (`create extension if not exists pg_cron;`) da mümkün olabilir;
    Supabase'teki tam davranışını denemeden yazmıyoruz.
-3. SQL Editor'de `20261207_009_unconfirmed_dose_schedule.sql` dosyasının tamamını çalıştır.
+3. SQL Editor'de `20261208_009_unconfirmed_dose_schedule.sql` dosyasının tamamını çalıştır.
    Çıktıda `onaylanmayan-doz-kontrolu zamanlandı` notu görünmeli.
+   Ardından takip tablosuna kaydet (docs/19 §9):
+   `insert into supabase_migrations.schema_migrations (version, name) values ('20261208', '009_unconfirmed_dose_schedule');`
+   Dosyanın öneki `20261208`, çünkü `20261207` sürümü 008'e (`device_tokens`) ait.
 4. `supabase/tests/unconfirmed_dose_schedule.sql` dosyasını çalıştır; sonda
    `DOZ KONTROLÜ ZAMANLAMA VE ERİŞİM SENARYOLARI GEÇTİ` notu görünmeli (rollback, veri bırakmaz).
    *ilac-dev'de doğrulanacak:* 6a (istemcinin `cron` şemasına yetkisi yok) Supabase'in kendi yetkileriyle de geçmeli;
