@@ -287,7 +287,24 @@ Güncel otomatik test sonuçları:
 Flutter statik analizinde sorun bulunmamıştır. DEMO emülatöründe test edilen hatırlatma senaryoları başarılı sonuçlanmıştır.
 
 Canlı sunucu doğrulaması, bağımlı geliştirmelerin entegrasyonu ve ekip incelemesi tamamlandıktan sonra görevin nihai kabul değerlendirmesi yapılacaktır.
+## 13. Teslim Branch'i Son Doğrulaması
 
+- Tarih: 07.12.2026
+- Teslim branch'i: merve/s6-07-teslim
+- Flutter analyze: No issues found
+- Başarılı test: 177
+- Başarısız test: 0
+- Atlanan test: 2
+- Test süresi: 12 saniye
+- Göreve ait değiştirilen dosya sayısı: 11
+- Dört commit çakışmasız aktarıldı.
+- Canlı Supabase testi henüz gerçekleştirilmedi.
+- PR hedefi: feature/melike-hasta-ekrani-sunucu
+- İnceleyen: Gizem
+
+Önceki entegrasyon branch'inde 222, temiz teslim
+branch'inde 177 test başarıyla tamamlanmıştır.
+Her iki test çalıştırmasında da başarısız test yoktur.
 **Hazırlayan:** Merve Bayraktar
 
 **Tarih:** 07.12.2026
