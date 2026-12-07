@@ -518,8 +518,16 @@ class _PatientPageState extends State<PatientPage> {
 
       if (result == DailyReminderResult.exact ||
           result == DailyReminderResult.approximate) {
+        if (time != currentTime) {
+          await NotificationService.instance.cancelSnooze(_reminderId(dose));
+        }
+
+        if (!mounted) return;
+
         _pendingReminderTimes?[_reminderId(dose)] = time;
       }
+
+      if (!mounted) return;
 
       final message = switch (result) {
         DailyReminderResult.exact =>

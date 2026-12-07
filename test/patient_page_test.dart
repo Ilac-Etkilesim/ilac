@@ -6,6 +6,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 import 'package:ilac_yakinlik_takip/services/auth_service.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 import 'support/mock_pending_notifications.dart';
+import 'package:ilac_yakinlik_takip/services/notification_service.dart';
 
 /// Hasta ekranı testleri için sahte sunucu kaynağı.
 class FakeAuthService extends AuthService {
@@ -122,6 +123,72 @@ Future<void> ekraniAc(
 }
 
 void main() {
+  testWidgets('DEMO hatirlatma saati degisince eski erteleme iptal edilir', (
+    tester,
+  ) async {
+    await ekraniAc(tester);
+
+    final service = NotificationService.instance;
+    final menu = find.byType(PopupMenuButton<String>).first;
+
+    // Ilk gunluk hatirlatmayi olustur.
+    await tester.tap(menu);
+    await tester.pumpAndSettle();
+
+    await tester.tap(find.text('Hatırlatma kur'));
+    await tester.pumpAndSettle();
+
+    Navigator.of(
+      tester.element(find.byType(TimePickerDialog)),
+    ).pop(const TimeOfDay(hour: 14, minute: 15));
+
+    await tester.pumpAndSettle();
+
+    // Planlanan bildirimin kimligini bul.
+    final ids = {
+      for (int i = 0; i <= 100; i++) NotificationService.dailyReminderId(i),
+    };
+
+    final pending = await service.pendingReminderTimes(ids);
+
+    final dailyId = pending.entries
+        .singleWhere((entry) => entry.value == '14:15')
+        .key;
+
+    final snoozeId = NotificationService.snoozeReminderId(dailyId);
+
+    // Bildirimi ertele.
+    await service.snoozeMedication(id: dailyId, medicationName: 'Örnek İlaç A');
+
+    final before = await service.pendingReminderTimes({dailyId, snoozeId});
+
+    expect(before.containsKey(dailyId), isTrue);
+    expect(before.containsKey(snoozeId), isTrue);
+
+    // Gunluk hatirlatma saatini degistir.
+    await tester.tap(menu);
+    await tester.pumpAndSettle();
+
+    await tester.tap(find.text('Hatırlatma saatini değiştir'));
+    await tester.pumpAndSettle();
+
+    Navigator.of(
+      tester.element(find.byType(TimePickerDialog)),
+    ).pop(const TimeOfDay(hour: 14, minute: 20));
+
+    await tester.pumpAndSettle();
+
+    final after = await service.pendingReminderTimes({dailyId, snoozeId});
+
+    // Yeni bildirim korunmali.
+    expect(after[dailyId], '14:20');
+
+    // Eski ertelenmis bildirim silinmeli.
+    expect(after.containsKey(snoozeId), isFalse);
+
+    // Doz onayi degismemeli.
+    expect(find.text('Bugün 0 / 4 doz onaylandı'), findsOneWidget);
+  });
   group('Hasta ekranı — DEMO modu', () {
     testWidgets('Oturum yokken temsili liste ve DEMO notu gösterilir', (
       tester,
