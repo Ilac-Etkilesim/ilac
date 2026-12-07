@@ -4,7 +4,7 @@
 **Teknik gözden geçiren:** Metehan
 **Bu sorguyu kullanacak:** Melike (#101, yakın ekranı)
 **Dosyalar:**
-- `supabase/migrations/20261207_010_patient_daily_summary.sql` — fonksiyon
+- `supabase/migrations/20261209_010_patient_daily_summary.sql` — fonksiyon
 - `supabase/tests/patient_daily_summary.sql` — senaryo testleri (kendi kurgusal verisiyle, sonda rollback)
 
 > **Durum: Henüz uygulanmadı — ekip onayı bekleniyor.** 010 `ilac-dev`'e uygulanmadı.
@@ -86,8 +86,9 @@ final rows = await supabase.rpc('patient_daily_summary', params: {
 
 ## ilac-dev'e uygulama (ekip onayından sonra)
 
-1. SQL Editor'de `20261207_010_patient_daily_summary.sql` dosyasının tamamını çalıştır.
-2. Takip tablosuna kaydet (docs/19 §9). `20261207` önekini 009 da kullandığı için sürüm numarası ekiple birlikte seçilmeli.
+1. SQL Editor'de `20261209_010_patient_daily_summary.sql` dosyasının tamamını çalıştır.
+2. Takip tablosuna kaydet (docs/19 §9):
+   `insert into supabase_migrations.schema_migrations (version, name) values ('20261209', '010_patient_daily_summary');`
 3. `supabase/tests/patient_daily_summary.sql` dosyasını çalıştır; sonda `GÜNLÜK ÖZET SENARYOLARI GEÇTİ` görünmeli (rollback, veri bırakmaz).
 
 **Geri alma:**
