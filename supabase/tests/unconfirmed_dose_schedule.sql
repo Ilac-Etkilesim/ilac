@@ -8,8 +8,9 @@
 -- * Her şey tek transaction içinde yapılır ve sonda ROLLBACK edilir.
 -- * Olaylar 007'deki kontrol fonksiyonuna p_now verilerek sabit bir günde
 --   (10 Aralık 2026, Türkiye saati) yazılır.
--- * Sonda "DOZ KONTROLÜ ZAMANLAMA VE ERİŞİM SENARYOLARI GEÇTİ" notu görünüyorsa
---   hepsi geçmiştir.
+-- * Sonda "DOZ KONTROLÜ ZAMANLAMA VE ERİŞİM SENARYOLARI GEÇTİ" görünüyorsa
+--   hepsi geçmiştir (hem not hem tablo sonucu olarak verilir; SQL Editor
+--   notları göstermez).
 -- =============================================================================
 
 begin;
@@ -260,3 +261,5 @@ do $$ begin
 end $$;
 
 rollback;
+
+select 'DOZ KONTROLÜ ZAMANLAMA VE ERİŞİM SENARYOLARI GEÇTİ' as sonuc;

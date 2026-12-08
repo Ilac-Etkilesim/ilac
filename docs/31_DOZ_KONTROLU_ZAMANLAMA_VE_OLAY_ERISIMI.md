@@ -8,8 +8,8 @@
 - `supabase/tests/unconfirmed_dose_schedule.sql` — senaryo testleri (kendi kurgusal verisiyle çalışır, sonda rollback)
 - `supabase/ci/supabase_taklit.sql`, `supabase/ci/README.md` — CI için en küçük `pg_cron` taklidi
 
-> **Durum: Henüz uygulanmadı — ekip onayı bekleniyor.** 009 `ilac-dev`'e uygulanmadı,
-> `pg_cron` uzantısı açılmadı. Sıra: 006 → 007 → 009.
+> **Durum: 8 Aralık 2026'da `ilac-dev`'e uygulandı; görev çalışıyor.** `pg_cron` açıldı, 009
+> uygulandı ve takip tablosuna kaydedildi. Ayrıntı aşağıdaki "Sonuç tablosu"nda.
 >
 > Numara notu: 008, açık bir dalda (`feature/melike-fcm-cihaz-kaydi`, `20261206_008_device_tokens.sql`)
 > kullanıldığı için bu migration 009 oldu. Belge numaraları 28–30 da açık dallarda kullanıldığı için 31.
@@ -94,7 +94,7 @@ yetki yok, `authenticated`'a yalnız `select`. Sıkılaştırma gerekmedi; yetki
 Not: Bağlantı yeniden `active` yapılırsa yakın, eski olayları yeniden görür (politika anlık bağlantı durumuna bakar).
 Bu ekipçe istenmeyen bir davranışsa ayrı bir iş olarak ele alınmalı.
 
-## ilac-dev'e uygulama (ekip onayından sonra)
+## ilac-dev'e uygulama
 
 1. 006 ve 007'nin uygulandığını kontrol et (sıra 006 → 007 → 009).
 2. **pg_cron'u aç:** Dashboard → Database → Extensions → `pg_cron` → Enable.
@@ -107,7 +107,7 @@ Bu ekipçe istenmeyen bir davranışsa ayrı bir iş olarak ele alınmalı.
    `insert into supabase_migrations.schema_migrations (version, name) values ('20261208', '009_unconfirmed_dose_schedule');`
    Dosyanın öneki `20261208`, çünkü `20261207` sürümü 008'e (`device_tokens`) ait.
 4. `supabase/tests/unconfirmed_dose_schedule.sql` dosyasını çalıştır; sonda
-   `DOZ KONTROLÜ ZAMANLAMA VE ERİŞİM SENARYOLARI GEÇTİ` notu görünmeli (rollback, veri bırakmaz).
+   `DOZ KONTROLÜ ZAMANLAMA VE ERİŞİM SENARYOLARI GEÇTİ` görünmeli (rollback, veri bırakmaz).
    *ilac-dev'de doğrulanacak:* 6a (istemcinin `cron` şemasına yetkisi yok) Supabase'in kendi yetkileriyle de geçmeli;
    geçmezse durum ekibe bildirilir, migration'a sessizce yetki değişikliği eklenmez.
 5. Görev kaydı ve çıktısı:
@@ -132,7 +132,24 @@ where kind = 'unconfirmed_dose'
 group by kind;
 ```
 
-Uygulama tarihi, kim uyguladı ve görev çıktısı uygulandıktan sonra buraya yazılacak.
+### Sonuç tablosu
+
+**Uygulama durumu:** Uygulandı; görev çalışıyor
+**Onay veren / tarih:** Ali (grup mesajı) / 8 Aralık 2026
+**Uygulama tarihi:** 8 Aralık 2026
+**Uygulayan:** Metehan (Dashboard + SQL Editor)
+
+| Adım | Beklenen | Sonuç | Not |
+|---|---|---|---|
+| `pg_cron` açıldı | Açık | Evet | Dashboard → Database → Extensions; sürüm 1.6.4, şema `pg_catalog` |
+| Ön kontrol: 007'nin kontrol fonksiyonu var | `true` | `true` | |
+| 009 çalıştırıldı | Hatasız | Geçti | `Success. No rows returned` |
+| Takip tablosu | `('20261208', '009_unconfirmed_dose_schedule')` | Eklendi | |
+| `unconfirmed_dose_schedule.sql` | Hatasız, sonda GEÇTİ | Hatasız bitti | Uygulandığı sırada sonuç yalnızca not (`raise notice`) olarak veriliyordu; SQL Editor notu göstermedi, hata da vermedi. 6a–6c (istemcinin `cron` şemasına erişememesi) Supabase'in kendi yetkileriyle de geçti. Test sonradan sonucu tablo olarak da döndürecek şekilde güncellendi. |
+| Görev kaydı (`cron.job`) | Tek satır, `*/15 * * * *`, etkin | Geçti | `jobid` 1, kullanıcı `postgres`, komut `select public.record_unconfirmed_dose_alerts()`, `active = true` |
+| İlk çalıştırma (`cron.job_run_details`) | `succeeded` | Geçti | 8 Aralık 2026 05:00 UTC, `succeeded`. `return_message` "1 row": sorgunun döndürdüğü satır sayısı, yazılan olay sayısı değil. |
+
+Bakılmadı: görevin yazdığı olay sayısı (`alerts`, `kind = 'unconfirmed_dose'`) ve sonraki çalıştırmalar.
 
 **Geri alma** (yalnız zamanlamayı kaldırır; 007'deki fonksiyon ve olaylar kalır):
 ```sql
