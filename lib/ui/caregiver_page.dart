@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'caregiver_invite_button.dart';
 import 'medication_app.dart';
 
 class CaregiverPage extends StatelessWidget {
@@ -13,6 +14,9 @@ class CaregiverPage extends StatelessWidget {
         const SizedBox(height: 6),
         const Text('TEMSİLİ EKRAN — henüz gerçek hasta hesabı bağlı değil.',
             style: TextStyle(fontWeight: FontWeight.w700, color: Color(0xFF8D5B16))),
+        const SizedBox(height: 16),
+        const SizedBox(height: 16),
+        const CaregiverInviteButton(),
         const SizedBox(height: 16),
         Card(child: Padding(
           padding: const EdgeInsets.all(20),

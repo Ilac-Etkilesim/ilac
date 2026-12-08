@@ -1,23 +1,31 @@
-
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:mobile_scanner/mobile_scanner.dart';
+
 import '../core/gs1_parser.dart';
+import '../core/invite_parser.dart';
+
+// Issue #103 / S6-06
+/// İlaç ve yakın davet kodu tarama modları.
+enum ScannerMode { medication, invite }
 
 class ScannerPage extends StatefulWidget {
-  const ScannerPage({super.key});
+  const ScannerPage({super.key, this.mode = ScannerMode.medication});
+
+  final ScannerMode mode;
 
   @override
   State<ScannerPage> createState() => _ScannerPageState();
 }
 
 class _ScannerPageState extends State<ScannerPage> {
-  final MobileScannerController _scannerController =
-      MobileScannerController();
+  final MobileScannerController _scannerController = MobileScannerController();
 
   bool handled = false;
   bool _manualEntryOpen = false;
   String? _scanWarning;
+
+  bool get _isInviteMode => widget.mode == ScannerMode.invite;
 
   @override
   void dispose() {
@@ -28,16 +36,55 @@ class _ScannerPageState extends State<ScannerPage> {
   void _onDetect(BarcodeCapture capture) {
     if (!mounted || handled || _manualEntryOpen) return;
 
-    bool unsupportedBarcode = false;
+    String? warning;
 
     for (final barcode in capture.barcodes) {
-      // DataMatrix dışındaki kodları belirle.
-      if (barcode.format != BarcodeFormat.dataMatrix) {
-        unsupportedBarcode = true;
-        continue;
+      final value = barcode.rawValue;
+
+      // Yakın davet kodu tarama modu.
+      if (_isInviteMode) {
+        if (barcode.format == BarcodeFormat.dataMatrix) {
+          warning = 'Bu bir DataMatrix kodu. Yakın davet QR kodunu okutun.';
+          continue;
+        }
+
+        if (barcode.format != BarcodeFormat.qrCode) {
+          warning = 'Bu kod desteklenmiyor. Yakın davet QR kodunu okutun.';
+          continue;
+        }
+
+        if (value == null || value.isEmpty) {
+          warning = 'Davet QR kodu okunamadı. Tekrar deneyin.';
+          continue;
+        }
+
+        final inviteCode = parseInviteQr(value);
+
+        if (inviteCode == null) {
+          warning =
+              'Geçersiz davet QR kodu. Hastanın oluşturduğu davet kodunu okutun.';
+          continue;
+        }
+
+        handled = true;
+        Navigator.of(context).pop(inviteCode);
+        return;
       }
 
-      final value = barcode.rawValue;
+      // Mevcut ilaç tarama modu.
+      if (barcode.format != BarcodeFormat.dataMatrix) {
+        if (barcode.format == BarcodeFormat.qrCode &&
+            value != null &&
+            parseInviteQr(value) != null) {
+          warning =
+              'Bu bir yakın davet kodu. İlaç kutusundaki DataMatrix kodunu okutun.';
+        } else {
+          warning =
+              'Bu kod desteklenmiyor. İlaç kutusundaki DataMatrix kodunu okutun.';
+        }
+
+        continue;
+      }
 
       if (value == null || value.isEmpty) continue;
 
@@ -46,16 +93,14 @@ class _ScannerPageState extends State<ScannerPage> {
       return;
     }
 
-    // Yanlış barkod okutulduğunda kullanıcıya bilgi ver.
-    if (unsupportedBarcode && _scanWarning == null) {
+    if (warning != null && warning != _scanWarning) {
       setState(() {
-        _scanWarning =
-            'Bu kod desteklenmiyor. İlaç kutusundaki DataMatrix kodunu okutun.';
+        _scanWarning = warning;
       });
     }
   }
 
-  /// Kamera okuyamadığında yedek yol: 14 haneli GTIN elle girilir.
+  /// Kamera okuyamadığında elle kod girişi yapılabilir.
   Future<void> _enterManually() async {
     if (handled || _manualEntryOpen) return;
 
@@ -63,7 +108,7 @@ class _ScannerPageState extends State<ScannerPage> {
 
     final result = await showDialog<String>(
       context: context,
-      builder: (_) => const _ManualGtinDialog(),
+      builder: (_) => _ManualCodeDialog(mode: widget.mode),
     );
 
     _manualEntryOpen = false;
@@ -74,18 +119,16 @@ class _ScannerPageState extends State<ScannerPage> {
     Navigator.of(context).pop(result);
   }
 
-  // Kamera flaşını açma ve kapatma.
+  /// Kamera flaşını açar veya kapatır.
   Future<void> _toggleFlash() async {
     try {
       await _scannerController.toggleTorch();
     } catch (_) {
       if (!mounted) return;
 
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(
-          content: Text('Flaş kullanılamıyor.'),
-        ),
-      );
+      ScaffoldMessenger.of(
+        context,
+      ).showSnackBar(const SnackBar(content: Text('Flaş kullanılamıyor.')));
     }
   }
 
@@ -93,7 +136,7 @@ class _ScannerPageState extends State<ScannerPage> {
   Widget build(BuildContext context) {
     return Scaffold(
       appBar: AppBar(
-        title: const Text('DataMatrix okut'),
+        title: Text(_isInviteMode ? 'Daveti okut' : 'DataMatrix okut'),
         actions: [
           IconButton(
             onPressed: _toggleFlash,
@@ -120,7 +163,7 @@ class _ScannerPageState extends State<ScannerPage> {
             ),
           ),
 
-          // Desteklenmeyen barkod uyarısı.
+          // Yanlış türde kod okutulduğunda gösterilen uyarı.
           if (_scanWarning != null)
             Align(
               alignment: Alignment.topCenter,
@@ -151,10 +194,7 @@ class _ScannerPageState extends State<ScannerPage> {
                       onPressed: () {
                         setState(() => _scanWarning = null);
                       },
-                      icon: const Icon(
-                        Icons.close,
-                        color: Colors.white,
-                      ),
+                      icon: const Icon(Icons.close, color: Colors.white),
                       tooltip: 'Uyarıyı kapat',
                     ),
                   ],
@@ -172,10 +212,15 @@ class _ScannerPageState extends State<ScannerPage> {
                 child: Column(
                   mainAxisSize: MainAxisSize.min,
                   children: [
-                    const Text(
-                      'İlaç kutusundaki karekod alanını kameraya tutun.\n'
-                      'Yalnızca GS1 DataMatrix/GTIN okuma denemesidir; etkileşim ve klinik kontrol yapılmaz.',
-                      style: TextStyle(fontSize: 17, color: Colors.white),
+                    Text(
+                      _isInviteMode
+                          ? 'Hastanın telefonundaki davet QR kodunu '
+                                'kameraya tutun.\n'
+                                'Okuyamazsanız davet kodunu elle girebilirsiniz.'
+                          : 'İlaç kutusundaki karekod alanını kameraya tutun.\n'
+                                'Yalnızca GS1 DataMatrix/GTIN okuma denemesidir; '
+                                'etkileşim ve klinik kontrol yapılmaz.',
+                      style: const TextStyle(fontSize: 17, color: Colors.white),
                       textAlign: TextAlign.center,
                     ),
                     const SizedBox(height: 16),
@@ -185,9 +230,11 @@ class _ScannerPageState extends State<ScannerPage> {
                       child: FilledButton.icon(
                         onPressed: _enterManually,
                         icon: const Icon(Icons.keyboard, size: 26),
-                        label: const Text(
-                          'Kodu elle gir',
-                          style: TextStyle(
+                        label: Text(
+                          _isInviteMode
+                              ? 'Davet kodunu elle gir'
+                              : 'Kodu elle gir',
+                          style: const TextStyle(
                             fontSize: 20,
                             fontWeight: FontWeight.w700,
                           ),
@@ -205,17 +252,21 @@ class _ScannerPageState extends State<ScannerPage> {
   }
 }
 
-class _ManualGtinDialog extends StatefulWidget {
-  const _ManualGtinDialog();
+/// Tarama moduna göre GTIN veya davet kodu girişi.
+class _ManualCodeDialog extends StatefulWidget {
+  const _ManualCodeDialog({required this.mode});
+
+  final ScannerMode mode;
 
   @override
-  State<_ManualGtinDialog> createState() =>
-      _ManualGtinDialogState();
+  State<_ManualCodeDialog> createState() => _ManualCodeDialogState();
 }
 
-class _ManualGtinDialogState extends State<_ManualGtinDialog> {
+class _ManualCodeDialogState extends State<_ManualCodeDialog> {
   final _controller = TextEditingController();
   String? _error;
+
+  bool get _isInviteMode => widget.mode == ScannerMode.invite;
 
   @override
   void dispose() {
@@ -224,12 +275,17 @@ class _ManualGtinDialogState extends State<_ManualGtinDialog> {
   }
 
   void _submit() {
-    final normalized = normalizeManualGtin(_controller.text);
+    final normalized = _isInviteMode
+        ? normalizeInviteCode(_controller.text)
+        : normalizeManualGtin(_controller.text);
 
     if (normalized == null) {
       setState(() {
-        _error = '14 haneli geçerli bir GTIN kodu girin.';
+        _error = _isInviteMode
+            ? '8 karakterli geçerli bir davet kodu girin.'
+            : '14 haneli geçerli bir GTIN kodu girin.';
       });
+
       return;
     }
 
@@ -239,12 +295,7 @@ class _ManualGtinDialogState extends State<_ManualGtinDialog> {
   @override
   Widget build(BuildContext context) {
     return Dialog(
-      insetPadding: const EdgeInsets.symmetric(
-        horizontal: 16,
-        vertical: 12,
-      ),
-
-      // Klavye açıkken tüm pencerenin kaydırılmasını sağlar.
+      insetPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
       child: SingleChildScrollView(
         padding: const EdgeInsets.all(20),
         child: Column(
@@ -252,15 +303,17 @@ class _ManualGtinDialogState extends State<_ManualGtinDialog> {
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
             Text(
-              'Kodu elle gir',
+              _isInviteMode ? 'Davet kodunu elle gir' : 'Kodu elle gir',
               style: Theme.of(context).textTheme.titleLarge,
             ),
 
             const SizedBox(height: 16),
 
-            const Text(
-              'Kutunun üzerindeki 14 haneli numarayı yazın.',
-              style: TextStyle(fontSize: 16),
+            Text(
+              _isInviteMode
+                  ? 'Hastanın oluşturduğu 8 karakterli davet kodunu yazın.'
+                  : 'Kutunun üzerindeki 14 haneli numarayı yazın.',
+              style: const TextStyle(fontSize: 16),
             ),
 
             const SizedBox(height: 12),
@@ -268,20 +321,27 @@ class _ManualGtinDialogState extends State<_ManualGtinDialog> {
             TextField(
               controller: _controller,
               autofocus: true,
-              keyboardType: TextInputType.number,
+              keyboardType: _isInviteMode
+                  ? TextInputType.text
+                  : TextInputType.number,
 
-              inputFormatters: [
-                FilteringTextInputFormatter.digitsOnly,
-              ],
+              textCapitalization: _isInviteMode
+                  ? TextCapitalization.characters
+                  : TextCapitalization.none,
 
-              maxLength: 14,
+              autocorrect: false,
+              enableSuggestions: false,
 
-              style: const TextStyle(
-                fontSize: 18,
-              ),
+              inputFormatters: _isInviteMode
+                  ? null
+                  : [FilteringTextInputFormatter.digitsOnly],
+
+              maxLength: _isInviteMode ? null : 14,
+
+              style: const TextStyle(fontSize: 18),
 
               decoration: InputDecoration(
-                hintText: '99990000000008',
+                hintText: _isInviteMode ? 'ABCD-EFGH' : '99990000000008',
                 border: const OutlineInputBorder(),
                 errorText: _error,
                 errorMaxLines: 3,
@@ -291,7 +351,6 @@ class _ManualGtinDialogState extends State<_ManualGtinDialog> {
                 ),
               ),
 
-              // Kullanıcı kodu düzenlediğinde eski hatayı kaldır.
               onChanged: (_) {
                 if (_error != null) {
                   setState(() {
@@ -305,33 +364,27 @@ class _ManualGtinDialogState extends State<_ManualGtinDialog> {
 
             const SizedBox(height: 8),
 
-            const Text(
-              'Elle girilen kod ilaç güvenliğini doğrulamaz; '
-              'yalnızca katalog eşleştirme denemesidir.',
-              style: TextStyle(
-                fontSize: 13,
-                color: Color(0xFF526783),
-              ),
+            Text(
+              _isInviteMode
+                  ? 'Davet kodunun geçerliliği sunucuda kontrol edilir.'
+                  : 'Elle girilen kod ilaç güvenliğini doğrulamaz; '
+                        'yalnızca katalog eşleştirme denemesidir.',
+              style: const TextStyle(fontSize: 13, color: Color(0xFF526783)),
             ),
 
             const SizedBox(height: 16),
 
-            // Küçük ekranlarda butonların taşmasını önler.
             Wrap(
               alignment: WrapAlignment.end,
               spacing: 8,
               runSpacing: 8,
               children: [
                 TextButton(
-                  onPressed: () =>
-                      Navigator.of(context).pop(),
+                  onPressed: () => Navigator.of(context).pop(),
                   child: const Text('Vazgeç'),
                 ),
 
-                FilledButton(
-                  onPressed: _submit,
-                  child: const Text('Onayla'),
-                ),
+                FilledButton(onPressed: _submit, child: const Text('Onayla')),
               ],
             ),
           ],

@@ -1,5 +1,8 @@
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
+import 'package:qr_flutter/qr_flutter.dart';
+
+import '../core/invite_parser.dart';
 
 import '../models/caregiver_link.dart';
 import '../services/caregiver_management_service.dart';
@@ -87,9 +90,9 @@ class _CaregiverManagementPageState extends State<CaregiverManagementPage> {
   Future<void> _copyInviteCode(String code) async {
     await Clipboard.setData(ClipboardData(text: code));
     if (!mounted) return;
-    ScaffoldMessenger.of(context).showSnackBar(
-      const SnackBar(content: Text('Davet kodu kopyalandı.')),
-    );
+    ScaffoldMessenger.of(
+      context,
+    ).showSnackBar(const SnackBar(content: Text('Davet kodu kopyalandı.')));
   }
 
   Future<void> _confirmAndRevoke(CaregiverLink link) async {
@@ -149,15 +152,15 @@ class _CaregiverManagementPageState extends State<CaregiverManagementPage> {
         SnackBar(content: Text('${link.caregiverName} için izin geri alındı.')),
       );
     } else {
-      final errorMsg = result.error ??
-          'İşlem tamamlanamadı; yakının izni değiştirilmedi.';
+      final errorMsg =
+          result.error ?? 'İşlem tamamlanamadı; yakının izni değiştirilmedi.';
       setState(() {
         _revokingLinkId = null;
         _revokeError = errorMsg;
       });
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(content: Text(errorMsg)),
-      );
+      ScaffoldMessenger.of(
+        context,
+      ).showSnackBar(SnackBar(content: Text(errorMsg)));
     }
   }
 
@@ -195,9 +198,9 @@ class _CaregiverManagementPageState extends State<CaregiverManagementPage> {
             const SizedBox(height: 20),
             Text(
               'Bağlı Yakınlar',
-              style: Theme.of(context).textTheme.titleLarge?.copyWith(
-                    fontSize: 20,
-                  ),
+              style: Theme.of(
+                context,
+              ).textTheme.titleLarge?.copyWith(fontSize: 20),
             ),
             const SizedBox(height: 10),
             if (_revokeError != null) ...[
@@ -269,6 +272,12 @@ class _CaregiverManagementPageState extends State<CaregiverManagementPage> {
 
   Widget _buildInviteSection(BuildContext context) {
     final invite = _activeInvite;
+    final qrPayload =
+        invite == null ||
+            invite.isDemo ||
+            !invite.expiresAt.isAfter(DateTime.now())
+        ? null
+        : buildInviteQrPayload(invite.code);
 
     return Card(
       child: Padding(
@@ -278,9 +287,9 @@ class _CaregiverManagementPageState extends State<CaregiverManagementPage> {
           children: [
             Text(
               'Yakın Davet Et',
-              style: Theme.of(context).textTheme.titleLarge?.copyWith(
-                    fontSize: 20,
-                  ),
+              style: Theme.of(
+                context,
+              ).textTheme.titleLarge?.copyWith(fontSize: 20),
             ),
             const SizedBox(height: 6),
             const Text(
@@ -381,6 +390,20 @@ class _CaregiverManagementPageState extends State<CaregiverManagementPage> {
                         ),
                       ),
                     ),
+                    if (qrPayload != null) ...[
+                      const SizedBox(height: 12),
+                      QrImageView(
+                        key: const Key('invite_qr_image'),
+                        data: qrPayload,
+                        version: QrVersions.auto,
+                        size: 180,
+                        backgroundColor: Colors.white,
+                      ),
+                      const Text(
+                        'Yakınınız bu QR kodunu okutabilir.',
+                        textAlign: TextAlign.center,
+                      ),
+                    ],
                     const SizedBox(height: 10),
                     Row(
                       mainAxisAlignment: MainAxisAlignment.center,
@@ -495,11 +518,7 @@ class _CaregiverManagementPageState extends State<CaregiverManagementPage> {
           padding: EdgeInsets.all(24),
           child: Column(
             children: [
-              Icon(
-                Icons.group_outlined,
-                size: 48,
-                color: Color(0xFF64748B),
-              ),
+              Icon(Icons.group_outlined, size: 48, color: Color(0xFF64748B)),
               SizedBox(height: 12),
               Text(
                 'Henüz bağlı bir yakınınız yok.',
@@ -572,7 +591,11 @@ class _CaregiverLinkCard extends StatelessWidget {
                     color: const Color(0xFFEAF2FD),
                     borderRadius: BorderRadius.circular(12),
                   ),
-                  child: const Icon(Icons.person_rounded, color: kBlue, size: 28),
+                  child: const Icon(
+                    Icons.person_rounded,
+                    color: kBlue,
+                    size: 28,
+                  ),
                 ),
                 const SizedBox(width: 12),
                 Expanded(
