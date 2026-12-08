@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import '../core/gs1_parser.dart';
 import '../models/risk_result.dart';
 import '../services/catalog_service.dart';
 
@@ -19,9 +20,11 @@ class ScanResultSheet extends StatelessWidget {
     this.onRetry,
     this.risk,
     this.onAddToList,
+    this.scanResult,
   });
 
   final CatalogResult result;
+  final Gs1ScanResult? scanResult;
   final VoidCallback? onRetry;
 
   /// "Listeme ekle" düğmesine basıldığında çağrılır (Issue #62).
@@ -39,6 +42,7 @@ class ScanResultSheet extends StatelessWidget {
     VoidCallback? onRetry,
     RiskResult? risk,
     VoidCallback? onAddToList,
+    Gs1ScanResult? scanResult,
   }) {
     return showModalBottomSheet<void>(
       context: context,
@@ -52,6 +56,7 @@ class ScanResultSheet extends StatelessWidget {
         onRetry: onRetry,
         risk: risk,
         onAddToList: onAddToList,
+        scanResult: scanResult,
       ),
     );
   }
@@ -82,12 +87,21 @@ class ScanResultSheet extends StatelessWidget {
               // Duruma göre içerik (Dört durum: bulundu, degerlendirilmedi, katalogdaYok, sorgulanamadi)
               switch (result.status) {
                 CatalogStatus.bulundu => _buildFoundContent(context),
-                CatalogStatus.degerlendirilmedi => _buildNotEvaluatedContent(context),
+                CatalogStatus.degerlendirilmedi => _buildNotEvaluatedContent(
+                  context,
+                ),
                 CatalogStatus.katalogdaYok => _buildNotFoundContent(context),
-                CatalogStatus.sorgulanamadi => _buildQueryFailedContent(context),
+                CatalogStatus.sorgulanamadi => _buildQueryFailedContent(
+                  context,
+                ),
               },
 
               const SizedBox(height: 20),
+
+              if (scanResult != null) ...[
+                _buildPackageInfo(scanResult!),
+                const SizedBox(height: 16),
+              ],
 
               // Listeme ekle (Issue #62). Yalnızca ürün katalogda bulunduysa
               // gösterilir; patient_medications yabancı anahtarla products'a
@@ -110,7 +124,10 @@ class ScanResultSheet extends StatelessWidget {
                     icon: const Icon(Icons.add_circle_outline, size: 24),
                     label: const Text(
                       'Listeme ekle',
-                      style: TextStyle(fontSize: 18, fontWeight: FontWeight.w700),
+                      style: TextStyle(
+                        fontSize: 18,
+                        fontWeight: FontWeight.w700,
+                      ),
                     ),
                   ),
                 ),
@@ -124,10 +141,10 @@ class ScanResultSheet extends StatelessWidget {
                   key: const Key('scan_result_close_button'),
                   style: ElevatedButton.styleFrom(
                     // Ekleme düğmesi varsa birincil vurgu onda kalsın.
-                    backgroundColor:
-                        onAddToList == null ? kBlue : const Color(0xFFE8EFFA),
-                    foregroundColor:
-                        onAddToList == null ? Colors.white : kNavy,
+                    backgroundColor: onAddToList == null
+                        ? kBlue
+                        : const Color(0xFFE8EFFA),
+                    foregroundColor: onAddToList == null ? Colors.white : kNavy,
                     shape: RoundedRectangleBorder(
                       borderRadius: BorderRadius.circular(14),
                     ),
@@ -141,7 +158,8 @@ class ScanResultSheet extends StatelessWidget {
               ),
 
               // Yeniden dene butonu (yalnızca sorgu başarısızsa ve callback varsa)
-              if (result.status == CatalogStatus.sorgulanamadi && onRetry != null) ...[
+              if (result.status == CatalogStatus.sorgulanamadi &&
+                  onRetry != null) ...[
                 const SizedBox(height: 12),
                 SizedBox(
                   height: 52,
@@ -160,7 +178,10 @@ class ScanResultSheet extends StatelessWidget {
                     },
                     child: const Text(
                       'Yeniden Dene',
-                      style: TextStyle(fontSize: 18, fontWeight: FontWeight.w700),
+                      style: TextStyle(
+                        fontSize: 18,
+                        fontWeight: FontWeight.w700,
+                      ),
                     ),
                   ),
                 ),
@@ -168,6 +189,62 @@ class ScanResultSheet extends StatelessWidget {
             ],
           ),
         ),
+      ),
+    );
+  }
+
+  Widget _buildPackageInfo(Gs1ScanResult scan) {
+    final expiry = scan.expiryDate;
+
+    final expiryText = expiry == null
+        ? 'Okunamadı'
+        : '${expiry.day.toString().padLeft(2, '0')}.'
+              '${expiry.month.toString().padLeft(2, '0')}.'
+              '${expiry.year}';
+
+    return Container(
+      key: const Key('scan_package_info'),
+      padding: const EdgeInsets.all(16),
+      decoration: BoxDecoration(
+        color: const Color(0xFFF3F7FC),
+        borderRadius: BorderRadius.circular(16),
+        border: Border.all(color: const Color(0xFFD6E4F0)),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          const Text(
+            'Kutu bilgileri',
+            style: TextStyle(
+              fontSize: 18,
+              fontWeight: FontWeight.w700,
+              color: kNavy,
+            ),
+          ),
+          const SizedBox(height: 12),
+          Text(
+            'Son kullanma tarihi: $expiryText',
+            key: const Key('scan_expiry_date'),
+            style: const TextStyle(fontSize: 16),
+          ),
+          const SizedBox(height: 8),
+          Text(
+            'Lot / Parti: ${scan.lotNumber ?? 'Okunamadı'}',
+            key: const Key('scan_lot_number'),
+            style: const TextStyle(fontSize: 16),
+          ),
+          if (scan.isExpired) ...[
+            const SizedBox(height: 12),
+            _buildMedicalNoticeBox(
+              title: 'Son kullanma tarihi geçmiş!',
+              message: 'Bu ilacı kullanmayın. Eczacınıza danışın.',
+              backgroundColor: kDangerBg,
+              borderColor: kDangerRed,
+              textColor: kDangerRed,
+              icon: Icons.warning_amber_rounded,
+            ),
+          ],
+        ],
       ),
     );
   }
@@ -292,10 +369,10 @@ class ScanResultSheet extends StatelessWidget {
           title: 'Tıbbi Bilgilendirme',
           message: risk == null
               ? 'Ürün adının görüntülenmesi ilacın durumunu veya kişisel tedavi sürecinizi değerlendirmez. '
-                  'İlaç etkileşim kontrolü bu sürümde henüz bağlı değildir. '
-                  'İlaç alımı öncesinde hekiminize veya eczacınıza danışınız.'
+                    'İlaç etkileşim kontrolü bu sürümde henüz bağlı değildir. '
+                    'İlaç alımı öncesinde hekiminize veya eczacınıza danışınız.'
               : 'Etkileşim kontrolü yalnızca kayıtlı kurallara dayanır ve eksiksiz değildir. '
-                  'Bu bilgi tıbbi tavsiye değildir; ilaç alımı öncesinde hekiminize veya eczacınıza danışınız.',
+                    'Bu bilgi tıbbi tavsiye değildir; ilaç alımı öncesinde hekiminize veya eczacınıza danışınız.',
           backgroundColor: kInfoBg,
           borderColor: kInfoBlue,
           textColor: const Color(0xFF1E3A8A),
@@ -431,7 +508,11 @@ class ScanResultSheet extends StatelessWidget {
                 color: kWarningBg,
                 borderRadius: BorderRadius.circular(12),
               ),
-              child: const Icon(Icons.search_off, color: kWarningAmber, size: 28),
+              child: const Icon(
+                Icons.search_off,
+                color: kWarningAmber,
+                size: 28,
+              ),
             ),
             const SizedBox(width: 14),
             const Expanded(
@@ -515,7 +596,11 @@ class ScanResultSheet extends StatelessWidget {
                 color: kDangerBg,
                 borderRadius: BorderRadius.circular(12),
               ),
-              child: const Icon(Icons.error_outline, color: kDangerRed, size: 28),
+              child: const Icon(
+                Icons.error_outline,
+                color: kDangerRed,
+                size: 28,
+              ),
             ),
             const SizedBox(width: 14),
             const Expanded(
@@ -598,17 +683,23 @@ class ScanResultSheet extends StatelessWidget {
         if (risk.sameIngredient) {
           lines.add('Ayrıca aynı etken madde listenizde zaten var.');
         }
-        lines.add('Bu ilacı kullanmadan önce eczacınıza veya hekiminize danışın.');
+        lines.add(
+          'Bu ilacı kullanmadan önce eczacınıza veya hekiminize danışın.',
+        );
       case RiskStatus.sameIngredient:
         icon = Icons.layers_rounded;
         title = 'Aynı etken madde zaten listenizde';
         fg = kWarningAmber;
         bg = kWarningBg;
-        if (risk.ingredient != null) lines.add('Etken madde: ${risk.ingredient}');
+        if (risk.ingredient != null) {
+          lines.add('Etken madde: ${risk.ingredient}');
+        }
         if (risk.existingProduct != null) {
           lines.add('Listenizdeki ilaç: ${risk.existingProduct}');
         }
-        lines.add('Aynı etken maddeyi iki kez almamak için eczacınıza danışın.');
+        lines.add(
+          'Aynı etken maddeyi iki kez almamak için eczacınıza danışın.',
+        );
       case RiskStatus.notEvaluated:
       case RiskStatus.demoOnly:
       case RiskStatus.productNotFound:
@@ -623,8 +714,9 @@ class ScanResultSheet extends StatelessWidget {
             'Ürün katalogda bulunamadığı için etkileşim kontrolü yapılamadı.',
           RiskStatus.queryFailed =>
             'Sunucuya ulaşılamadığı için etkileşim kontrolü yapılamadı. Bağlantınızı kontrol edip yeniden deneyin.',
-          _ => 'Bu ürün için kayıtlı bir etkileşim kuralı bulunamadı. '
-              'Bu, etkileşim olmadığı anlamına gelmez.',
+          _ =>
+            'Bu ürün için kayıtlı bir etkileşim kuralı bulunamadı. '
+                'Bu, etkileşim olmadığı anlamına gelmez.',
         });
         lines.add('Emin olmak için eczacınıza danışın.');
     }

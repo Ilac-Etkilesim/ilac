@@ -42,7 +42,8 @@ class MedicationApp extends StatelessWidget {
     // 2. Supabase yapılandırılmamışsa (publishable key boşsa veya demo modunda) -> doğrudan HomeShell(isDemoMode: true).
     // 3. Supabase yapılandırılmış ve oturum açıksa -> HomeShell(isDemoMode: false).
     // 4. Supabase yapılandırılmış ama oturum yoksa -> LoginPage().
-    final Widget initialScreen = home ??
+    final Widget initialScreen =
+        home ??
         (!AuthService.isConfigured
             ? HomeShell(
                 isDemoMode: true,
@@ -51,20 +52,23 @@ class MedicationApp extends StatelessWidget {
                 riskService: riskService,
               )
             : (authService.isAuthenticated
-                ? HomeShell(
-                    isDemoMode: false,
-                    catalogService: catalogService,
-                    medicationService: medicationService,
-                    riskService: riskService,
-                  )
-                : const LoginPage()));
+                  ? HomeShell(
+                      isDemoMode: false,
+                      catalogService: catalogService,
+                      medicationService: medicationService,
+                      riskService: riskService,
+                    )
+                  : const LoginPage()));
 
     return MaterialApp(
       debugShowCheckedModeBanner: false,
       title: 'İlaç ve Yakınlık Takibi',
       theme: ThemeData(
         useMaterial3: true,
-        colorScheme: ColorScheme.fromSeed(seedColor: kBlue, surface: Colors.white),
+        colorScheme: ColorScheme.fromSeed(
+          seedColor: kBlue,
+          surface: Colors.white,
+        ),
         scaffoldBackgroundColor: kBackground,
         appBarTheme: const AppBarTheme(
           backgroundColor: kBackground,
@@ -119,12 +123,10 @@ class _HomeShellState extends State<HomeShell> {
     final userId = widget.authService.currentUser?.id;
 
     if (userId != null && !widget.isDemoMode) {
-      NotificationService.instance
-          .allowUserReminders(userId);
+      NotificationService.instance.allowUserReminders(userId);
     }
 
-    NotificationService.instance.selectedDoseId
-        .addListener(_onNotificationTap);
+    NotificationService.instance.selectedDoseId.addListener(_onNotificationTap);
 
     if (NotificationService.instance.selectedDoseId.value != null) {
       selectedIndex = 0;
@@ -145,25 +147,28 @@ class _HomeShellState extends State<HomeShell> {
 
   @override
   void dispose() {
-    NotificationService.instance.selectedDoseId
-        .removeListener(_onNotificationTap);
+    NotificationService.instance.selectedDoseId.removeListener(
+      _onNotificationTap,
+    );
 
     super.dispose();
   }
 
   Future<void> _scan() async {
-    final code = await Navigator.of(context).push<String?>(
-      MaterialPageRoute(builder: (_) => const ScannerPage()),
-    );
+    final code = await Navigator.of(
+      context,
+    ).push<String?>(MaterialPageRoute(builder: (_) => const ScannerPage()));
     if (!mounted || code == null) return;
 
-    final gtin = extractGtin(code);
+    final scanResult = parseGs1DataMatrix(code);
+    final gtin = scanResult?.gtin;
     final CatalogResult lookupResult;
     if (gtin == null) {
       lookupResult = const CatalogResult(
         status: CatalogStatus.sorgulanamadi,
         gtin: '',
-        reason: 'Karekoddan standart barkod numarası (GTIN) ayrıştırılamadı. Kod biçimi geçersiz olabilir.',
+        reason:
+            'Karekoddan standart barkod numarası (GTIN) ayrıştırılamadı. Kod biçimi geçersiz olabilir.',
       );
     } else {
       lookupResult = await widget.catalogService.lookupGtin(gtin);
@@ -186,29 +191,39 @@ class _HomeShellState extends State<HomeShell> {
     await ScanResultSheet.show(
       context,
       result: lookupResult,
+      scanResult: scanResult,
       risk: risk,
-      onRetry: lookupResult.status == CatalogStatus.sorgulanamadi ? _scan : null,
-      onAddToList: eklenebilir ? () => _addToList(lookupResult) : null,
+      onRetry: lookupResult.status == CatalogStatus.sorgulanamadi
+          ? _scan
+          : null,
+      onAddToList: eklenebilir
+          ? () => _addToList(lookupResult, scanResult: scanResult)
+          : null,
     );
   }
 
   /// Okutulan ürünü hastanın listesine ekler ve liste ekranını tazeler.
-  Future<void> _addToList(CatalogResult result) async {
+  Future<void> _addToList(
+    CatalogResult result, {
+    Gs1ScanResult? scanResult,
+  }) async {
     // Önce sonuç sayfasını kapat, ekleme formu onun yerine açılsın.
     Navigator.of(context).pop();
 
     final eklendi = await AddMedicationSheet.show(
       context,
       result: result,
+      expiryDate: scanResult?.expiryDate,
+      lotNumber: scanResult?.lotNumber,
       medicationService: widget.medicationService,
     );
     if (!mounted || eklendi != true) return;
 
     // Liste tazelemesi MedicationService.medicationsChanged uzerinden
     // kendiliginden olur; addMedication basarili olunca sinyali artiriyor.
-    ScaffoldMessenger.of(context).showSnackBar(
-      const SnackBar(content: Text('İlaç listenize eklendi.')),
-    );
+    ScaffoldMessenger.of(
+      context,
+    ).showSnackBar(const SnackBar(content: Text('İlaç listenize eklendi.')));
   }
 
   Future<void> _handleSignOut() async {
@@ -238,23 +253,19 @@ class _HomeShellState extends State<HomeShell> {
       ),
     );
 
-
     if (confirmed == true && mounted) {
       final userId = widget.authService.currentUser?.id;
 
       try {
         if (userId != null) {
-          NotificationService.instance
-              .blockUserReminders(userId);
+          NotificationService.instance.blockUserReminders(userId);
 
-          await NotificationService.instance
-              .clearUserReminders(userId);
+          await NotificationService.instance.clearUserReminders(userId);
         }
       } catch (e) {
         debugPrint('Hatırlatmalar temizlenemedi: $e');
         if (userId != null) {
-          NotificationService.instance
-              .allowUserReminders(userId);
+          NotificationService.instance.allowUserReminders(userId);
 
           MedicationService.medicationsChanged.value++;
         }
@@ -265,7 +276,7 @@ class _HomeShellState extends State<HomeShell> {
           const SnackBar(
             content: Text(
               'Hatırlatmalar temizlenemedi. '
-                  'Lütfen tekrar deneyiniz.',
+              'Lütfen tekrar deneyiniz.',
             ),
           ),
         );
@@ -279,16 +290,13 @@ class _HomeShellState extends State<HomeShell> {
 
       if (widget.authService.isAuthenticated) {
         if (userId != null) {
-          NotificationService.instance
-              .allowUserReminders(userId);
+          NotificationService.instance.allowUserReminders(userId);
 
           MedicationService.medicationsChanged.value++;
         }
         ScaffoldMessenger.of(context).showSnackBar(
           const SnackBar(
-            content: Text(
-              'Oturum kapatılamadı. Lütfen tekrar deneyiniz.',
-            ),
+            content: Text('Oturum kapatılamadı. Lütfen tekrar deneyiniz.'),
           ),
         );
 
@@ -297,10 +305,9 @@ class _HomeShellState extends State<HomeShell> {
 
       Navigator.of(context).pushAndRemoveUntil(
         MaterialPageRoute(builder: (_) => const LoginPage()),
-            (route) => false,
+        (route) => false,
       );
     }
-
   }
 
   @override
@@ -341,9 +348,9 @@ class _HomeShellState extends State<HomeShell> {
             key: const Key('open_alert_history'),
             icon: const Icon(Icons.history_rounded),
             tooltip: 'Uyarı Geçmişi',
-            onPressed: () => Navigator.of(context).push(
-              MaterialPageRoute(builder: (_) => const AlertHistoryPage()),
-            ),
+            onPressed: () => Navigator.of(
+              context,
+            ).push(MaterialPageRoute(builder: (_) => const AlertHistoryPage())),
           ),
           IconButton(
             icon: const Icon(Icons.logout),
@@ -370,8 +377,13 @@ class _HomeShellState extends State<HomeShell> {
                   child: FloatingActionButton.extended(
                     onPressed: _scan,
                     icon: const Icon(Icons.qr_code_scanner, size: 30),
-                    label: const Text('Karekod / İlaç Okut',
-                        style: TextStyle(fontSize: 20, fontWeight: FontWeight.w700)),
+                    label: const Text(
+                      'Karekod / İlaç Okut',
+                      style: TextStyle(
+                        fontSize: 20,
+                        fontWeight: FontWeight.w700,
+                      ),
+                    ),
                     backgroundColor: kBlue,
                     foregroundColor: Colors.white,
                     elevation: 4,
@@ -384,8 +396,14 @@ class _HomeShellState extends State<HomeShell> {
         selectedIndex: selectedIndex,
         onDestinationSelected: (index) => setState(() => selectedIndex = index),
         destinations: const [
-          NavigationDestination(icon: Icon(Icons.medication_outlined), label: 'Hasta'),
-          NavigationDestination(icon: Icon(Icons.family_restroom), label: 'Yakınım'),
+          NavigationDestination(
+            icon: Icon(Icons.medication_outlined),
+            label: 'Hasta',
+          ),
+          NavigationDestination(
+            icon: Icon(Icons.family_restroom),
+            label: 'Yakınım',
+          ),
         ],
       ),
     );
