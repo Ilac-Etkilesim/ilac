@@ -339,9 +339,19 @@ class _AddMedicationSheetState
 
     // S5-03: Tüm doz saatleri için risk sorgusu
     // yalnızca bir kez yapılır.
-    final risk = await widget.riskService.checkGtin(
-      widget.result.gtin,
-    );
+    RiskResult risk;
+    try {
+      risk = await widget.riskService
+          .checkGtin(widget.result.gtin)
+          .timeout(const Duration(seconds: 15));
+    } catch (_) {
+      if (!mounted) return;
+      setState(() {
+        _gonderiliyor = false;
+        _hata = 'Risk kontrolü tamamlanamadı. Lütfen tekrar deneyiniz.';
+      });
+      return;
+    }
 
     if (!mounted) return;
 
@@ -376,12 +386,29 @@ class _AddMedicationSheetState
 
     // Bütün doz saatleri tek servis çağrısıyla gönderilir.
     // MedicationService toplu INSERT işlemini yönetir.
-    final sonuc = await widget.medicationService.addMedication(
-      productGtin: widget.result.gtin,
-      doseLabel: doz,
-      scheduledTimes: secilenSaatler,
-      pharmacistNote: eczaciNotu,
-    );
+    MedicationOpResult sonuc;
+    try {
+      sonuc = await widget.medicationService
+          .addMedication(
+            productGtin: widget.result.gtin,
+            doseLabel: doz,
+            scheduledTimes: secilenSaatler,
+            pharmacistNote: eczaciNotu,
+          )
+          .timeout(const Duration(seconds: 30));
+    } catch (_) {
+      if (!mounted) return;
+      final messenger = ScaffoldMessenger.of(context);
+      Navigator.of(context).pop(false);
+      messenger.showSnackBar(
+        const SnackBar(
+          content: Text(
+            'Kayıt sonucu doğrulanamadı. Tekrar eklemeden önce ilaç listenizi kontrol ediniz.',
+          ),
+        ),
+      );
+      return;
+    }
 
     if (!mounted) return;
 

@@ -201,6 +201,7 @@ class _HomeShellState extends State<HomeShell> {
       context,
       result: result,
       medicationService: widget.medicationService,
+      riskService: widget.riskService,
     );
     if (!mounted || eklendi != true) return;
 
