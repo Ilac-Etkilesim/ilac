@@ -41,7 +41,11 @@ class MedicationOpResult {
 
 @immutable
 class MedicationListResult {
-  const MedicationListResult(this.status, {this.items = const [], this.message});
+  const MedicationListResult(
+    this.status, {
+    this.items = const [],
+    this.message,
+  });
 
   final MedicationOpStatus status;
   final List<PatientMedication> items;
@@ -53,7 +57,9 @@ class MedicationListResult {
 /// `patient_medications` ve `confirm_dose` erişimini soyutlar.
 /// Testlerde sahte kaynak verilebilsin diye ayrıştırılmıştır.
 abstract class MedicationSource {
-  Future<List<Map<String, dynamic>>> fetchMedications({required bool activeOnly});
+  Future<List<Map<String, dynamic>>> fetchMedications({
+    required bool activeOnly,
+  });
 
   Future<Map<String, dynamic>?> insertMedication({
     required String patientId,
@@ -64,8 +70,13 @@ abstract class MedicationSource {
 
   Future<void> setActive(String id, bool active);
 
+  Future<bool> setScheduledTime(String id, String scheduledTime);
+
   /// `confirm_dose(p_patient_medication_id, p_scheduled_date)` çağırır.
-  Future<Map<String, dynamic>?> confirmDose(String medicationId, {DateTime? date});
+  Future<Map<String, dynamic>?> confirmDose(
+    String medicationId, {
+    DateTime? date,
+  });
 }
 
 /// Supabase/PostgREST üzerinden çalışan kaynak.
@@ -115,7 +126,22 @@ class SupabaseMedicationSource implements MedicationSource {
   Future<void> setActive(String id, bool active) async {
     // RLS yalnızca active/dose_label/scheduled_time sütunlarına izin veriyor
     // (#15). product_gtin bilerek değiştirilemez.
-    await _client.from('patient_medications').update({'active': active}).eq('id', id);
+    await _client
+        .from('patient_medications')
+        .update({'active': active})
+        .eq('id', id);
+  }
+
+  @override
+  Future<bool> setScheduledTime(String id, String scheduledTime) async {
+    final rows = await _client
+        .from('patient_medications')
+        .update({'scheduled_time': scheduledTime})
+        .eq('id', id)
+        .eq('active', true)
+        .select('id');
+
+    return rows.length == 1;
   }
 
   @override
@@ -146,9 +172,11 @@ class SupabaseMedicationSource implements MedicationSource {
 /// Hiçbir metot istisna fırlatmaz: her hata bir [MedicationOpStatus] olarak
 /// döner, böylece arayüz "eklendi/onaylandı" demeden önce durumu kontrol eder.
 class MedicationService {
+  static final ValueNotifier<int> medicationsChanged = ValueNotifier<int>(0);
+
   const MedicationService({MedicationSource? source, String? patientId})
-      : _sourceOverride = source,
-        _patientIdOverride = patientId;
+    : _sourceOverride = source,
+      _patientIdOverride = patientId;
 
   final MedicationSource? _sourceOverride;
 
@@ -186,6 +214,10 @@ class MedicationService {
       return null;
     }
   }
+
+  /// Sunucudan okumaya hazır mı? Testlerde kaynak verildiyse de true döner,
+  /// böylece arayüz sunucu modunu Supabase olmadan da gösterebilir.
+  bool get sunucuyaHazir => _sourceOverride != null || hasSession;
 
   /// Kaynak yokken dönecek durum: yapılandırma mı eksik, oturum mu yok.
   MedicationOpStatus get _kaynakYokDurumu => isConfigured
@@ -226,7 +258,10 @@ class MedicationService {
       );
     } catch (e) {
       debugPrint('İlaç listesi alınamadı: $e');
-      return MedicationListResult(_hataDurumu(e), message: mapMedicationError(e));
+      return MedicationListResult(
+        _hataDurumu(e),
+        message: mapMedicationError(e),
+      );
     }
   }
 
@@ -278,9 +313,13 @@ class MedicationService {
           message: 'Sunucu kaydı doğrulamadı; ilaç eklenmemiş olabilir.',
         );
       }
+      final medication = PatientMedication.fromJson(row);
+
+      medicationsChanged.value++;
+
       return MedicationOpResult(
         MedicationOpStatus.basarili,
-        medication: PatientMedication.fromJson(row),
+        medication: medication,
       );
     } catch (e) {
       debugPrint('İlaç eklenemedi: $e');
@@ -299,9 +338,52 @@ class MedicationService {
     }
     try {
       await src.setActive(id, active);
+      medicationsChanged.value++;
       return const MedicationOpResult(MedicationOpStatus.basarili);
     } catch (e) {
       debugPrint('İlaç durumu değiştirilemedi: $e');
+      return MedicationOpResult(_hataDurumu(e), message: mapMedicationError(e));
+    }
+  }
+
+  Future<MedicationOpResult> setScheduledTime(
+    String id,
+    String scheduledTime,
+  ) async {
+    final src = source;
+
+    if (src == null) {
+      return MedicationOpResult(
+        _kaynakYokDurumu,
+        message: _kaynakYokMesaji('Saat değişikliği kaydedilmedi.'),
+      );
+    }
+
+    final validTime = RegExp(r'^([01]\d|2[0-3]):[0-5]\d$');
+
+    if (!validTime.hasMatch(scheduledTime)) {
+      return const MedicationOpResult(
+        MedicationOpStatus.sunucuHatasi,
+        message: 'Geçersiz saat biçimi.',
+      );
+    }
+
+    try {
+      final updated = await src.setScheduledTime(id, scheduledTime);
+
+      if (!updated) {
+        return const MedicationOpResult(
+          MedicationOpStatus.sunucuHatasi,
+          message: 'Saat değişikliği doğrulanamadı.',
+        );
+      }
+
+      medicationsChanged.value++;
+
+      return const MedicationOpResult(MedicationOpStatus.basarili);
+    } catch (e) {
+      debugPrint('Hatırlatma saati değiştirilemedi: $e');
+
       return MedicationOpResult(_hataDurumu(e), message: mapMedicationError(e));
     }
   }
@@ -310,7 +392,10 @@ class MedicationService {
   ///
   /// Sunucu fonksiyonu henüz yoksa (#82 birleşmeden önce)
   /// [MedicationOpStatus.sunucuHazirDegil] döner — "onaylandı" denmez.
-  Future<MedicationOpResult> confirmDose(String medicationId, {DateTime? date}) async {
+  Future<MedicationOpResult> confirmDose(
+    String medicationId, {
+    DateTime? date,
+  }) async {
     final src = source;
     if (src == null) {
       return MedicationOpResult(
@@ -329,7 +414,8 @@ class MedicationService {
           lower.contains('searched for the function')) {
         return const MedicationOpResult(
           MedicationOpStatus.sunucuHazirDegil,
-          message: 'Doz onayı sunucuya gönderilemedi; sunucu tarafı henüz hazır '
+          message:
+              'Doz onayı sunucuya gönderilemedi; sunucu tarafı henüz hazır '
               'değil. Alımı onaylanmadı olarak görünecek.',
         );
       }
