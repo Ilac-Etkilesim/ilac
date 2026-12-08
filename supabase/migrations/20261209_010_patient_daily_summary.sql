@@ -19,7 +19,7 @@
 --   "Alınmadı" ya da "güvenli" ifadesi yok (CLAUDE.md).
 -- * Gün ve saatler Türkiye saatiyle (Europe/Istanbul).
 --
--- Sözleşme ve örnek sorgular: docs/30_YAKIN_GUNLUK_OZET.md
+-- Sözleşme ve örnek sorgular: docs/36_YAKIN_GUNLUK_OZET.md
 -- Canlıya (ilac-dev) yalnızca ekip onayıyla uygulanır.
 
 create or replace function public.patient_daily_summary(
