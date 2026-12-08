@@ -98,7 +98,7 @@ Toplam 16 PR. Sprint 4 ara raporunda (4 Aralık) bu sayı 0'dı.
 | 3 | Sunucudaki onay geri alınamıyor (#61 kriteri) | Melike, Metehan | Sunucuda geri alma fonksiyonu gerekiyor; ayrı Issue olarak açılsın |
 | 4 | #62 → #112 | Gizem | #89'dan sonra güncellenip incelensin; 012 migration'ı ekip onayıyla `ilac-dev`'e uygulansın |
 | 5 | `v0.5.0` çıkmadı (#67) | Eray | #89 birleştikten sonra; APK yükseltme testi (#66'da yapılamayan madde) sürüm APK'sıyla yapılsın |
-| 6 | Belge numarası çakışmaları | Herkes | `docs/30`: #106, #109, #28 · `docs/31`: `dev` ve #115 · `docs/27`: `dev` ve #97 · `docs/28`, `docs/29`: #89, #112, #114. Yeni belge açmadan önce `dev`'e ve açık PR'lara bakılsın |
+| 6 | Belge numarası çakışmaları | Herkes | `docs/30`: `dev` (#106) ve #28 · `docs/31`: `dev` ve #115 · `docs/27`: `dev` ve #97 · `docs/28`, `docs/29`: #89, #112, #114. Yeni belge açmadan önce `dev`'e ve açık PR'lara bakılsın |
 | 7 | #89 ile Sprint 6 ekranlarının çakışması | Afra (#108) | `patient_page.dart` ve `medication_app.dart`. #108'in çakışma çözümü hazır; #89'dan sonra uygulanacak |
 
 ---
