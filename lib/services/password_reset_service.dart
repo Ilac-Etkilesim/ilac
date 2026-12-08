@@ -7,7 +7,7 @@ import 'auth_service.dart';
 /// Bağlantı (deep link) yerine **6 haneli kod** kullanılır; böylece Android
 /// manifest'ine ve Supabase'deki yönlendirme adresi listesine dokunmak
 /// gerekmez. Bunun için Supabase panelindeki "Reset Password" e-posta
-/// şablonunda `{{ .Token }}` bulunmalıdır (bkz. docs/30_SIFRE_SIFIRLAMA.md).
+/// şablonunda `{{ .Token }}` bulunmalıdır (bkz. docs/35_SIFRE_SIFIRLAMA.md).
 ///
 /// Güvenlik: Supabase, kayıtlı olmayan e-posta için de hata döndürmez; bu
 /// servis de e-postanın kayıtlı olup olmadığını hiçbir zaman söylemez.
