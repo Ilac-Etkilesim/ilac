@@ -613,6 +613,119 @@ do $$ begin
     '12b: davetle açılan aktif bağlantılarda accepted_at dolu olmalı';
 end $$;
 
+-- ---------------------------------------------------------------------------
+-- 13) list_my_caregivers(): hasta yalnızca kendi yakınlarının adını görür
+-- ---------------------------------------------------------------------------
+-- Ek durum: B, A'nın eski (iptal edilmiş) yakını. A'nın listesinde iptal edilmiş
+-- satır da görünmeli; B'nin listesinde A'ya dair hiçbir şey olmamalı.
+insert into public.caregiver_links (patient_id, caregiver_id, status, revoked_at) values
+  ('00000000-0000-4000-8000-0000000099a1', '00000000-0000-4000-8000-0000000099b1', 'revoked', now());
+
+do $$ begin
+  assert (select count(*) from pg_proc p join pg_namespace n on n.oid = p.pronamespace
+          where n.nspname = 'public' and p.proname = 'list_my_caregivers') = 1,
+    '13a: list_my_caregivers tek bir sürüm olmalı';
+  assert (select p.prosecdef and p.provolatile = 's'
+                 and pg_get_function_identity_arguments(p.oid) = ''
+                 and exists (select 1 from unnest(p.proconfig) c where c like 'search_path=%')
+          from pg_proc p join pg_namespace n on n.oid = p.pronamespace
+          where n.nspname = 'public' and p.proname = 'list_my_caregivers'),
+    '13a: list_my_caregivers parametresiz, security definer, stable ve search_path sabit olmalı';
+  -- Yalnızca beklenen sütunlar; profilden yalnızca görünen ad
+  assert (select pg_get_function_result('public.list_my_caregivers()'::regprocedure))
+         = 'TABLE(link_id uuid, caregiver_id uuid, caregiver_display_name text, status text, '
+           'created_at timestamp with time zone, accepted_at timestamp with time zone, '
+           'revoked_at timestamp with time zone)',
+    format('13b: list_my_caregivers dönüş sütunları beklenenden farklı: %s',
+           pg_get_function_result('public.list_my_caregivers()'::regprocedure));
+  assert has_function_privilege('authenticated', 'public.list_my_caregivers()', 'EXECUTE'),
+    '13c: authenticated list_my_caregivers çalıştırabilmeli';
+  assert not has_function_privilege('anon', 'public.list_my_caregivers()', 'EXECUTE'),
+    '13c: anon list_my_caregivers çalıştıramamalı';
+end $$;
+
+set local role authenticated;
+
+-- 13d) Hasta A: üç bağlantısı (Y ve Z aktif, B iptal), adlarıyla; aktifler önce
+select set_config('request.jwt.claims',
+  '{"sub":"00000000-0000-4000-8000-0000000099a1","role":"authenticated"}', true);
+do $$ begin
+  assert (select array_agg(caregiver_display_name || ':' || status order by caregiver_display_name)
+          from public.list_my_caregivers())
+         = array['TEST Davet Hasta B:revoked', 'TEST Davet Kişi Z:active', 'TEST Davet Yakın Y:active'],
+    format('13d: A kendi üç yakınını adıyla görmeli; gelen %s',
+           (select array_agg(caregiver_display_name || ':' || status) from public.list_my_caregivers()));
+  assert (select array_agg(status) from public.list_my_caregivers())
+         = array['active', 'active', 'revoked'],
+    '13d: aktif bağlantılar listenin başında olmalı';
+  assert (select link_id from public.list_my_caregivers()
+          where caregiver_id = '00000000-0000-4000-8000-0000000099c1') = current_setting('test.link_y')::uuid
+     and (select accepted_at is not null and revoked_at is null from public.list_my_caregivers()
+          where caregiver_id = '00000000-0000-4000-8000-0000000099c1'),
+    '13d: Y satırında doğru link_id, dolu accepted_at, boş revoked_at olmalı';
+  assert (select revoked_at is not null from public.list_my_caregivers()
+          where caregiver_id = '00000000-0000-4000-8000-0000000099b1'),
+    '13d: iptal edilen satırda revoked_at dolu olmalı';
+  -- Satırın JSON hâlinde de yalnızca yedi alan var
+  assert (select array_agg(k order by k) from (
+            select jsonb_object_keys(to_jsonb(l)) as k
+            from (select * from public.list_my_caregivers() limit 1) l) s)
+         = array['accepted_at', 'caregiver_display_name', 'caregiver_id', 'created_at',
+                 'link_id', 'revoked_at', 'status'],
+    '13d: satırda yalnızca beklenen yedi alan olmalı';
+
+  -- 13e) RLS genişlemedi: A, yakını Y'nin profilini doğrudan hâlâ okuyamaz
+  assert (select count(*) from public.profiles
+          where id in ('00000000-0000-4000-8000-0000000099c1',
+                       '00000000-0000-4000-8000-0000000099d1')) = 0,
+    '13e: hasta, yakınlarının profilini doğrudan select ile görmemeli (RLS genişletilmedi)';
+end $$;
+
+-- 13f) Hasta B: yalnızca kendi yakını Y; A'nın yakınları (Z) ve A ile ilişkisi yok
+select set_config('request.jwt.claims',
+  '{"sub":"00000000-0000-4000-8000-0000000099b1","role":"authenticated"}', true);
+do $$ begin
+  assert (select array_agg(caregiver_id) from public.list_my_caregivers())
+         = array['00000000-0000-4000-8000-0000000099c1'::uuid],
+    format('13f: B yalnızca kendi yakını Y''yi görmeli; gelen %s',
+           (select array_agg(caregiver_display_name) from public.list_my_caregivers()));
+end $$;
+
+-- 13g) Yakın Y (A ve B'nin yakını): kendisi kimsenin hastası değil, liste boş;
+--      hastalarının diğer yakınlarını (Z) göremez
+select set_config('request.jwt.claims',
+  '{"sub":"00000000-0000-4000-8000-0000000099c1","role":"authenticated"}', true);
+do $$ begin
+  assert (select count(*) from public.list_my_caregivers()) = 0,
+    '13g: yakın, hastasının diğer yakınlarını görmemeli (liste boş olmalı)';
+end $$;
+
+-- 13h) Oturumsuz authenticated -> oturum_yok
+select set_config('request.jwt.claims', '{"role":"authenticated"}', true);
+do $$ declare v_state text; v_msg text; begin
+  begin
+    perform * from public.list_my_caregivers();
+    raise exception '13h BAŞARISIZ: kimliksiz liste döndü';
+  exception when others then
+    get stacked diagnostics v_state = returned_sqlstate, v_msg = message_text;
+    assert v_state = '28000' and v_msg = 'oturum_yok',
+      format('13h: 28000/oturum_yok beklendi; gelen %s/%s', v_state, v_msg);
+  end;
+end $$;
+
+-- 13i) anon çalıştıramaz
+reset role;
+set local role anon;
+select set_config('request.jwt.claims', '{"role":"anon"}', true);
+do $$ begin
+  begin
+    perform * from public.list_my_caregivers();
+    raise exception '13i BAŞARISIZ: anon list_my_caregivers çağırabildi';
+  exception when insufficient_privilege then null;
+  end;
+end $$;
+reset role;
+
 select 'YAKIN DAVETİ SENARYOLARI GEÇTİ' as sonuc;
 
 rollback;

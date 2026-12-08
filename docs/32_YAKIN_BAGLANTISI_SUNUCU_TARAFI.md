@@ -21,6 +21,7 @@
 | `create_caregiver_invite()` | Hasta tek kullanımlık, 24 saatlik kod üretir. Aynı anda en fazla 3 geçerli kod. |
 | `accept_caregiver_invite(p_code)` | Yakın kodu girer; kod tek seferde tüketilir, bağlantı `active` olur. |
 | `revoke_caregiver_link(p_link_id)` | Hasta bağlantıyı `revoked` yapar; yakın aynı anda hiçbir şey göremez. |
+| `list_my_caregivers()` | Hasta **yalnızca kendi** bağlantılarını, yakının **yalnızca görünen adıyla** listeler (ekip kararı, PR #111 incelemesi). `profiles` politikası değişmedi. |
 | `can_view_patient()` | **Değişmedi.** 001'deki hâli yalnızca `status = 'active'` bağlantıyı kabul ediyor; bu kabul kriterini zaten karşılıyor. Test 1m bunu ayrıca kontrol ediyor. |
 | Okuma politikaları | **Dokunulmadı.** Yakın, bağlantı aktifken yalnızca mevcut RLS'in izin verdiklerini görür: hastanın profili, ilaçları, doz onayları ve kendisine yazılmış uyarılar. |
 
@@ -53,7 +54,18 @@ Hatalı, süresi dolmuş, kullanılmış ve hiç olmayan kod **aynı** `davet_ko
 **İptal ve yeniden davet**
 İptal satırı silmez: `status = 'revoked'`, `revoked_at = now()`. `can_view_patient()` aynı anda `false` döner; yakın hastanın profilini, ilaçlarını, doz onaylarını ve uyarılarını göremez. 007'deki olay fonksiyonları (`record_major_interaction_alerts`, `record_unconfirmed_dose_alerts`) yalnızca `status = 'active'` bağlantıya yazdığı için iptal edilen yakına yeni olay gitmez. `caregiver_links`'te `unique (patient_id, caregiver_id)` olduğu için yeniden davette yeni satır açılmaz; aynı satır tekrar `active` olur, `accepted_at` yenilenir, `revoked_at` boşalır, `created_at` ilk bağlantı zamanı olarak kalır. Eski usul `pending` satırlar da davetle `active` olur. Yeni akış `pending` durumunu kullanmıyor (hastanın kod üretmesi onun onayı, yakının kodu girmesi yakının onayı).
 
-**Yalnızca hasta iptal eder.** Issue kapsamı bu. Yakının kendini bağlantıdan çıkarması istenirse ayrı bir fonksiyon gerekir (açık konu).
+**Yalnızca hasta iptal eder.** Issue kapsamı bu. Yakının kendini bağlantıdan çıkarması istenirse ayrı bir fonksiyon gerekir (ekip kararıyla şimdilik ertelendi).
+
+**Ekip kararları (PR #111 incelemesi):** 24 saatlik geçerlilik ve hasta başına 3 geçerli kod sınırı kalıyor. Kodu iptal etme fonksiyonu ve yakının kendini çıkarması şimdilik yapılmayacak (bilinen sınırlar). Yakının adı için `profiles` politikası genişletilmeyecek; yalnızca aşağıdaki dar fonksiyon eklendi.
+
+**Yakının adı: neden ayrı bir fonksiyon?**
+`profiles_read_own_or_linked` politikası hastanın yakınının profilini okumasına izin vermiyor (`can_view_patient(id)` yakını hasta saymaz). Politikayı genişletmek, hastaya yakının profil satırının tamamını (bugün ve ileride eklenecek her sütunu) açardı. Bunun yerine `list_my_caregivers()` eklendi:
+- yalnızca `patient_id = auth.uid()` olan bağlantılar döner; bir yakın çağırırsa hastalarına dair hiçbir şey gelmez, yalnızca kendisinin hasta olduğu bağlantılar gelir (çoğu yakın için boş liste);
+- yakının profilinden yalnızca `display_name` döner, başka sütun yok;
+- `security definer` (yakının adını okumak için gerekli), `stable`, `search_path` sabit; yalnızca `authenticated` çalıştırır.
+Test 13e, hastanın yakınının profilini doğrudan `select` ile hâlâ göremediğini kontrol ediyor.
+
+**Listede hangi durumlar var?** Hepsi: `active`, `pending` ve `revoked`. Hasta geçmişte kime erişim verdiğini ve kimin erişimini kaldırdığını görebilsin diye. Aktif satırlar başta, sonra son bağlanma (yoksa oluşturma) zamanına göre yeniden eskiye. PR #108'deki ekran şu an yalnızca **aktif** yakınları listeliyor (sorguda `status = 'active'` filtresi var, iptalden sonra satırı listeden çıkarıyor). Bu yüzden ekran bu fonksiyona geçerken **`status == 'active'` ile süzmeli**; süzmezse iptal edilmiş yakın "bağlı" gibi görünür. İptal edilenler istenirse ayrı bir "Erişimi kaldırılanlar" bölümünde gösterilebilir.
 
 ## Flutter tarafı için fonksiyon sözleşmesi
 
@@ -114,14 +126,30 @@ final iptal = await supabase.rpc('revoke_caregiver_link',
 | `revoked_at` | timestamptz | İptal zamanı |
 | `message` | `Yakınınızın erişimi kaldırıldı; ...` | Türkçe metin |
 
+### `list_my_caregivers()` — parametre yok
+
+Tablo döndürür (PostgREST'te satır listesi; boş olabilir). Yalnızca çağıranın hasta olduğu bağlantılar.
+
+| Alan | Örnek | Açıklama |
+|---|---|---|
+| `link_id` | uuid | `caregiver_links.id` — `revoke_caregiver_link(p_link_id)`'e bu verilir |
+| `caregiver_id` | uuid | Yakının kullanıcı kimliği |
+| `caregiver_display_name` | `Mehmet` | Yakının görünen adı (profilinden dönen tek alan; boş metin olabilir) |
+| `status` | `active` / `pending` / `revoked` | Bağlantı durumu |
+| `created_at` | timestamptz | İlk bağlantı satırının oluşturulma zamanı |
+| `accepted_at` | timestamptz / null | Son bağlanma zamanı (yeniden davette yenilenir) |
+| `revoked_at` | timestamptz / null | İptal zamanı; aktif satırda boş |
+
+Sıralama: aktifler önce, sonra `accepted_at` (yoksa `created_at`) yeniden eskiye.
+
 ### Hata durumları
 
 `PostgrestException`: `code` = SQLSTATE, `message` = anahtar, `details` = Türkçe açıklama. Arayüz `message` anahtarına göre karar vermeli; `details` metni değişebilir.
 
 | Fonksiyon | `code` | `message` | Ne zaman | Arayüz önerisi |
 |---|---|---|---|---|
-| üçü de | `28000` | `oturum_yok` | Oturum yok / JWT'de kullanıcı yok | Giriş ekranına yönlendir |
-| üçü de | `42501` | (PostgREST'in yetki mesajı) | anon (giriş yapmamış) çağrı | Giriş ekranına yönlendir |
+| dördü de | `28000` | `oturum_yok` | Oturum yok / JWT'de kullanıcı yok | Giriş ekranına yönlendir |
+| dördü de | `42501` | (PostgREST'in yetki mesajı) | anon (giriş yapmamış) çağrı | Giriş ekranına yönlendir |
 | create | `P0001` | `davet_siniri` | Zaten 3 geçerli kod var | "En fazla 3 geçerli kod olabilir; biri kullanılınca veya süresi dolunca yenisini oluşturabilirsiniz" |
 | create | `42501` | `profil_bulunamadi` | Hesabın `profiles` satırı yok (003 sonrası beklenmez) | Genel hata |
 | accept | `22004` | `davet_kodu_bos` | Kod boş / yalnızca boşluk ve tire | "Davet kodunu giriniz" |
@@ -134,7 +162,15 @@ final iptal = await supabase.rpc('revoke_caregiver_link',
 
 ### Bağlı yakın listesi
 
-Yeni RPC yok; liste `caregiver_links` tablosundan okunur (`caregiver_links_read` politikası: hasta kendi satırlarını görür). Yakının son bağlanma zamanı için `accepted_at` seçilmeli; `created_at` yeniden davette ilk bağlantı tarihi olarak kalır.
+Liste `list_my_caregivers()` ile alınır (yukarıda). Doğrudan `caregiver_links` okumak da hâlâ mümkün (`caregiver_links_read`), ama o yolla yakının adı gelmez.
+
+### Flutter (#108) için
+
+- `caregiver_links` + `profiles` gömülü sorgusu yerine `await supabase.rpc('list_my_caregivers')` çağrılmalı; gömülü `profiles` alanı RLS yüzünden `null` gelir.
+- Yanıttaki satırlarda kimlik alanı `id` değil **`link_id`**, ad alanı **`caregiver_display_name`**. `CaregiverLink.tryFromJson` buna göre okumalı (şu an `id` ve `caregiver.display_name` / `caregiver_name` / `display_name` arıyor).
+- "Bağlı yakınlar" listesi için `status == 'active'` olan satırlar alınmalı; fonksiyon iptal edilenleri de döndürür.
+- Bağlantı tarihi olarak **`accepted_at`** okunmalı (`created_at` yeniden davette ilk bağlantı tarihi olarak kalır). Model zaten `connected_at ?? accepted_at ?? created_at` sırasıyla okuyor.
+- İptal için `revoke_caregiver_link` çağrısına `link_id` değeri verilir.
 
 ## PR #108 ile uyum
 
@@ -145,7 +181,7 @@ Yeni RPC yok; liste `caregiver_links` tablosundan okunur (`caregiver_links_read`
 | İptal RPC adı ve parametre | `revoke_caregiver_link`, `{'p_link_id': link.id}` | Aynı | Uyumlu |
 | Liste sorgusu | `caregiver_links` select, `patient_id` + `status = 'active'` filtresi | Tablo ve politika aynı | Uyumlu |
 | Bağlanma tarihi | `connected_at ?? accepted_at ?? created_at`, ama select'te yalnızca `created_at` var | `accepted_at` eklendi | **Öneri:** select'e `accepted_at` eklenmeli; yoksa yeniden davette ilk bağlantı tarihi görünür |
-| Yakının adı | `caregiver:profiles!caregiver_links_caregiver_id_fkey(display_name)` | `profiles` okuma politikası **değişmedi** | **Uyumsuz (bilerek):** Mevcut RLS hastanın yakınının profilini görmesine izin vermiyor (`can_view_patient(id)` yakını hasta saymaz). Gömülü alan `null` gelir, ekran "İsimsiz Yakın" gösterir. Erişim genişletmek ayrı bir ekip kararı (açık konular). |
+| Yakının adı | `caregiver:profiles!caregiver_links_caregiver_id_fkey(display_name)` | `profiles` politikası **değişmedi**; ad `list_my_caregivers()` ile gelir | **PR #108'de değişiklik gerekiyor:** gömülü alan `null` gelir. Ekran `rpc('list_my_caregivers')`'e geçmeli, `link_id` / `caregiver_display_name` okumalı, `status == 'active'` süzmeli (yukarıdaki "Flutter (#108) için"). |
 | Hata eşleme | `42501` ve `28000` → oturum/yetki mesajı | `baglanti_bulunamadi` de `42501` | Küçük fark: "bulunamadı" durumunda ekran yetki hatası metni gösterir; ekranda yine "izin değiştirilmedi" denir, yanlış bilgi verilmez |
 | Yakın tarafı kod girme | PR'da yok | `accept_caregiver_invite(p_code)` | Ayrı ekran gerekiyor |
 
@@ -167,6 +203,8 @@ Bilgisayarımda Docker/psql olmadığı için docs/20'deki gibi PyPI `pgserver` 
 | Yalnızca taklit → 001 → 002 → 011 | `caregiver_invites` ve `rls_scenarios` GEÇTİ |
 | Eş zamanlılık (iki ayrı oturum, ilk oturum transaction'ı 3 sn açık tuttu) | Aynı kod iki kişi: ilki `baglandi`, ikincisi bekledi ve `davet_kodu_gecersiz` aldı. Aynı yakın, aynı hastanın iki kodu: `baglandi` + `zaten_bagli`, tek bağlantı satırı. |
 | Negatif kontroller (migration bilerek bozuldu, her seferinde tüm zincir yeniden) | `used_at is null` silinince 5a, `expires_at > now()` silinince 6a, iptaldeki `patient_id = v_uid` silinince 8a, tablo `revoke`'u silinince 1h, kendi kodu koşulu silinince 2d, sınır 1000 yapılınca 7b, anon `revoke`'u silinince 1e **başarısız** oldu |
+| `list_my_caregivers()` eklendikten sonra (aynı gün, ekip kararı) | Tüm zincir yeniden: 10 test dosyasının hepsi GEÇTİ; 011 ikinci kez uygulanınca da hepsi GEÇTİ |
+| `list_my_caregivers()` negatif kontrolleri | `patient_id = v_uid` filtresi silinince 13d, filtre "hasta veya yakın" yapılınca 13f, dönüşe fazladan bir profil sütunu eklenince 13b, anon `revoke`'u silinince 13c **başarısız** oldu |
 
 CI PostgreSQL 17 kullanıyor, yerel deneme 16.2; bu deneme canlı doğrulamanın yerini tutmaz.
 
@@ -186,6 +224,7 @@ CI PostgreSQL 17 kullanıyor, yerel deneme 16.2; bu deneme canlı doğrulamanın
 | 10 — Pending | eski `pending` satır davetle `active` olur |
 | 11 — Oturumsuz / anon | `oturum_yok` / yetki hatası |
 | 12 — Son durum | A'nın iki aktif bağlantısı, `accepted_at` dolu |
+| 13 — `list_my_caregivers()` | tek sürüm, parametresiz, definer + stable + sabit `search_path`; dönüş tam olarak yedi sütun (profilden yalnızca ad); A üç yakınını adıyla görür (iptal edilen dahil, aktifler önce); A yakınının profilini doğrudan select ile hâlâ göremez; başka hasta B yalnızca kendi yakınını görür; yakın Y hastasının diğer yakınlarını görmez (boş liste); oturumsuz `oturum_yok`; anon çalıştıramaz |
 
 ## ilac-dev'e uygulama (ekip onayından SONRA)
 
@@ -198,7 +237,8 @@ CI PostgreSQL 17 kullanıyor, yerel deneme 16.2; bu deneme canlı doğrulamanın
 3. Nesnelerin daha önce oluşturulmadığını kontrol et (satır gelmemeli):
    ```sql
    select proname from pg_proc where proname in
-     ('create_caregiver_invite', 'accept_caregiver_invite', 'revoke_caregiver_link');
+     ('create_caregiver_invite', 'accept_caregiver_invite', 'revoke_caregiver_link',
+      'list_my_caregivers');
    select to_regclass('public.caregiver_invites');
    ```
 4. `supabase/migrations/20261210_011_caregiver_invites.sql` dosyasının **tamamını** SQL Editor'e yapıştırıp çalıştır. Hata olursa dur, çıktıyı Issue #99'a yaz.
@@ -212,6 +252,7 @@ CI PostgreSQL 17 kullanıyor, yerel deneme 16.2; bu deneme canlı doğrulamanın
 
 **Geri alma (gerekirse, yine onayla):**
 ```sql
+drop function if exists public.list_my_caregivers();
 drop function if exists public.revoke_caregiver_link(uuid);
 drop function if exists public.accept_caregiver_invite(text);
 drop function if exists public.create_caregiver_invite();
@@ -271,11 +312,11 @@ rollback;
 
 ## Bilinen sınırlar ve açık konular
 
-- **Yakının adı hastaya görünmüyor.** `profiles` okuma politikası hastanın yakınının profilini görmesine izin vermiyor; PR #108'deki gömülü ad sorgusu `null` döner. Çözüm seçenekleri: (a) `profiles` politikasına "bana aktif bağlı yakının profili" koşulu eklemek, (b) yalnızca ad döndüren dar bir `list_my_caregivers()` fonksiyonu, (c) davet kabulünde yakının adını bağlantı satırına kopyalamak. Üçü de hastaya yeni bir bilgi açtığı için ekip kararı gerekiyor; bu PR'da erişim genişletilmedi.
+- **Yakının adı yalnızca `list_my_caregivers()` ile görünür.** Ekip kararıyla `profiles` politikası genişletilmedi; doğrudan sorgu ve PR #108'deki gömülü sorgu adı `null` döndürür. İptal edilmiş bağlantılarda da yakının adı hastaya görünmeye devam eder (hastanın kendi geçmişi).
 - **Deneme sınırı yok.** Yanlış kod denemeleri sayılmıyor (hata transaction'ı geri aldığı için sayaç tutmak ayrı bir yapı ister). Kod uzayı (≈ 8,5 × 10¹¹), hasta başına en fazla 3 geçerli kod ve 24 saat ömür tahmini pratikte zorlaştırıyor; Supabase'in API hız sınırları da devrede. Hasta sayısı büyürse yeniden bakılmalı.
 - **Özetin sınırı:** tuzsuz sha256, tabloyu ele geçiren birine karşı kaba kuvvetle çözülebilir (yukarıda). Kısa ömür bu riski sınırlıyor.
-- **Kodu iptal etme yok.** Hasta paylaştığı bir kodu geri çekemiyor; süresinin dolmasını beklemesi gerekiyor. Gerekirse `cancel_caregiver_invite()` eklenebilir.
+- **Kodu iptal etme yok (ekip kararıyla ertelendi).** Hasta paylaştığı bir kodu geri çekemiyor; süresinin (24 saat) dolmasını beklemesi gerekiyor. Gerekirse `cancel_caregiver_invite()` eklenebilir.
 - **Eski davet satırları silinmiyor.** Kullanılmış / süresi dolmuş satırlar birikir (satır başına birkaç yüz bayt). İleride zamanlanmış bir temizlik (ör. 30 günden eski satırlar) eklenebilir.
-- **Yakın kendini çıkaramıyor.** Yalnızca hasta iptal edebiliyor.
+- **Yakın kendini çıkaramıyor (ekip kararıyla ertelendi).** Yalnızca hasta iptal edebiliyor.
 - **Eski uyarılar:** İptal sonrası yakına daha önce yazılmış `alerts` satırları silinmiyor, yalnızca görünmez oluyor; aynı yakın yeniden bağlanırsa o eski satırları tekrar görür (iptal süresince yeni olay yazılmadığı için arada bir şey birikmez).
 - Eş zamanlı iki `create_caregiver_invite()` çağrısının sınırı aşamaması profil satırı kilidine dayanıyor; bu senaryo yerelde ayrıca denenmedi.

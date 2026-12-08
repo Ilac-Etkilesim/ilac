@@ -12,6 +12,8 @@
 --   3) create_caregiver_invite(): hasta yeni davet kodu üretir
 --   4) accept_caregiver_invite(p_code): yakın kodu girer, bağlantı 'active' olur
 --   5) revoke_caregiver_link(p_link_id): hasta bağlantıyı iptal eder ('revoked')
+--   6) list_my_caregivers(): hasta kendi bağlantılarını yakının adıyla listeler
+--      (ekip kararı; profiles politikası genişletilmedi)
 -- can_view_patient() DEĞİŞMEDİ: 001'deki hâliyle yalnızca status = 'active'
 -- bağlantıya izin veriyor; iptal edilen bağlantı anında görme yetkisini kaybeder.
 -- Okuma politikalarına dokunulmadı; yakının görebildikleri genişlemedi.
@@ -367,3 +369,60 @@ comment on function public.revoke_caregiver_link(uuid) is
 
 revoke all on function public.revoke_caregiver_link(uuid) from public, anon;
 grant execute on function public.revoke_caregiver_link(uuid) to authenticated;
+
+-- ---------------------------------------------------------------------------
+-- 6) list_my_caregivers()
+-- ---------------------------------------------------------------------------
+-- Ekip kararı (#99, PR #111 incelemesi): hasta, yakın yönetimi ekranında kendi
+-- yakınlarının adını görebilmeli. profiles_read_own_or_linked politikası hastanın
+-- yakının profilini okumasına izin vermiyor ve politika DEĞİŞTİRİLMEDİ; onun yerine
+-- yalnızca bu dar fonksiyon eklendi:
+--   * yalnızca patient_id = auth.uid() olan satırlar (çağıranın hasta olduğu
+--     bağlantılar). Bir yakın çağırırsa hastalarına dair hiçbir şey gelmez,
+--     yalnızca kendisinin hasta olduğu bağlantılar gelir.
+--   * yakının profilinden yalnızca display_name; başka sütun yok.
+--   * bütün durumlar (active, pending, revoked) döner: hasta geçmişte kime erişim
+--     verdiğini ve kimin erişimini kaldırdığını da görebilsin. "Bağlı yakınlar"
+--     listesi status = 'active' ile süzülmeli (docs/32).
+-- security definer: yakının profil adını okumak için gerekli. stable: yazma yok.
+create or replace function public.list_my_caregivers()
+returns table (
+  link_id uuid,
+  caregiver_id uuid,
+  caregiver_display_name text,
+  status text,
+  created_at timestamptz,
+  accepted_at timestamptz,
+  revoked_at timestamptz
+)
+language plpgsql
+stable
+security definer
+set search_path = public, pg_temp
+as $$
+declare
+  v_uid uuid := auth.uid();
+begin
+  if v_uid is null then
+    raise exception using
+      errcode = '28000',
+      message = 'oturum_yok',
+      detail  = 'Yakın listesini görmek için giriş yapılmalı.';
+  end if;
+
+  return query
+    select cl.id, cl.caregiver_id, p.display_name, cl.status,
+           cl.created_at, cl.accepted_at, cl.revoked_at
+      from public.caregiver_links cl
+      join public.profiles p on p.id = cl.caregiver_id
+     where cl.patient_id = v_uid
+     order by (cl.status = 'active') desc,
+              coalesce(cl.accepted_at, cl.created_at) desc;
+end;
+$$;
+
+comment on function public.list_my_caregivers() is
+  '#99: çağıran hastanın kendi yakın bağlantıları + yakının yalnızca görünen adı (tüm durumlar); docs/32.';
+
+revoke all on function public.list_my_caregivers() from public, anon;
+grant execute on function public.list_my_caregivers() to authenticated;
