@@ -58,7 +58,8 @@ class CaregiverLink {
   final bool isDemo;
 
   static CaregiverLink? tryFromJson(Map<String, dynamic> json) {
-    final id = json['id'];
+    // `list_my_caregivers()` satırı `link_id` ve `caregiver_display_name` taşır.
+    final id = json['link_id'] ?? json['id'];
     final caregiverId = json['caregiver_id'];
     if (id is! String || id.trim().isEmpty) return null;
     if (caregiverId is! String || caregiverId.trim().isEmpty) return null;
@@ -70,6 +71,7 @@ class CaregiverLink {
 
     final nested = json['caregiver'];
     final rawName = (nested is Map ? nested['display_name'] : null) ??
+        json['caregiver_display_name'] ??
         json['caregiver_name'] ??
         json['display_name'];
     final cleanName =

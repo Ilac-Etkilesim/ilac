@@ -110,6 +110,34 @@ void main() {
       expect(CaregiverLink.tryFromJson({'id': 'l3'}), isNull);
     });
 
+    test('list_my_caregivers() satırını okur (link_id, caregiver_display_name, accepted_at)',
+        () {
+      final link = CaregiverLink.tryFromJson({
+        'link_id': 'l9',
+        'caregiver_id': 'c9',
+        'caregiver_display_name': 'Ayşe Demir',
+        'status': 'active',
+        'created_at': '2026-12-01T08:00:00Z',
+        'accepted_at': '2026-12-05T10:30:00Z',
+        'revoked_at': null,
+      });
+      expect(link, isNotNull);
+      expect(link!.id, 'l9');
+      expect(link.caregiverName, 'Ayşe Demir');
+      expect(link.connectedAt, DateTime.parse('2026-12-05T10:30:00Z').toLocal());
+    });
+
+    test('sunucu hata kodları anlaşılır Türkçe metne çevrilir', () {
+      final limit = CaregiverManagementService.mapInviteError(
+          Exception('PostgrestException(message: davet_siniri, code: P0001)'));
+      expect(limit, contains('en fazla 3'));
+
+      final notFound = CaregiverManagementService.mapRevokeError(
+          Exception('PostgrestException(message: baglanti_bulunamadi, code: 42501)'));
+      expect(notFound, contains('bulunamadı'));
+      expect(notFound.toLowerCase(), isNot(contains('geri alındı')));
+    });
+
     test('formatInviteExpiry ve formatConnectionDate okunur Türkçe üretir', () {
       final now = DateTime(2026, 12, 7, 14, 0);
       expect(

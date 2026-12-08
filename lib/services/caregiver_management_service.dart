@@ -24,24 +24,20 @@ class SupabaseCaregiverManagementSource implements CaregiverManagementSource {
 
   final SupabaseClient _client;
 
+  /// `list_my_caregivers()` (#99, PR #111): yakının adını `profiles` RLS'ini
+  /// genişletmeden döndüren dar fonksiyon. Doğrudan `caregiver_links` +
+  /// `profiles` birleştirmesi RLS yüzünden adı boş getirirdi. Fonksiyon bütün
+  /// durumları (active, pending, revoked) döndürür; burada yalnızca `active`
+  /// tutulur.
   @override
   Future<List<Map<String, dynamic>>> fetchLinkedCaregivers() async {
-    final userId = _client.auth.currentUser?.id;
-    if (userId == null) {
-      throw const AuthException('Oturum açılmadı.');
-    }
-
-    final rows = await _client
-        .from('caregiver_links')
-        .select(
-          'id, caregiver_id, created_at, '
-          'caregiver:profiles!caregiver_links_caregiver_id_fkey(display_name)',
-        )
-        .eq('patient_id', userId)
-        .eq('status', 'active')
-        .order('created_at', ascending: false);
-
-    return List<Map<String, dynamic>>.from(rows as List);
+    final rows = await _client.rpc<dynamic>('list_my_caregivers');
+    if (rows is! List) return const [];
+    return rows
+        .whereType<Map>()
+        .map((r) => Map<String, dynamic>.from(r))
+        .where((r) => r['status'] == 'active')
+        .toList();
   }
 
   @override
@@ -263,6 +259,11 @@ class CaregiverManagementService {
   @visibleForTesting
   static String mapInviteError(Object error) {
     final lower = error.toString().toLowerCase();
+    if (lower.contains('davet_siniri')) {
+      return 'Aynı anda en fazla 3 geçerli davet kodunuz olabilir. Mevcut '
+          'kodlardan biri kullanılınca veya süresi dolunca yenisini '
+          'oluşturabilirsiniz.';
+    }
     if (_isServerMissingError(lower)) {
       return 'Davet kodu sunucu fonksiyonu henüz hazır değil; '
           'davet oluşturulamadı.';
@@ -282,6 +283,10 @@ class CaregiverManagementService {
   @visibleForTesting
   static String mapRevokeError(Object error) {
     final lower = error.toString().toLowerCase();
+    if (lower.contains('baglanti_bulunamadi')) {
+      return 'Bu bağlantı bulunamadı veya size ait değil; işlem tamamlanamadı. '
+          'Listeyi yenileyiniz.';
+    }
     if (_isServerMissingError(lower)) {
       return 'Sunucu fonksiyonu henüz hazır değil; işlem tamamlanamadı ve '
           'yakının izni değiştirilmedi.';
@@ -317,7 +322,8 @@ class CaregiverManagementService {
     final t = now ?? DateTime.now();
     return CaregiverInvite(
       code: 'DEMO-4829',
-      expiresAt: t.add(const Duration(minutes: 15)),
+      // Sunucu kodları 24 saat geçerli (#99, create_caregiver_invite).
+      expiresAt: t.add(const Duration(hours: 24)),
       isDemo: true,
     );
   }
