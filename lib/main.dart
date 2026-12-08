@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 import 'ui/medication_app.dart';
+import 'services/firebase_push_token_provider.dart';
 import 'services/notification_service.dart';
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
@@ -28,6 +29,11 @@ Future<void> main() async {
       'flutter run --dart-define-from-file=dart_define.json',
     );
   }
+  // Firebase yalnızca bildirim (FCM) için gerekiyor. Başlatılamazsa — ör.
+  // google-services.json olmadan derlenmiş APK — uygulama DEMO/Supabase
+  // akışıyla normal çalışmaya devam eder; yalnızca cihaz kaydı yapılmaz.
+  await initializeFirebase();
+
   try {
     await NotificationService.instance.initialize();
   } catch (e) {

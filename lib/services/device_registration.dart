@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:flutter/foundation.dart';
 
 import 'device_token_service.dart';
+import 'firebase_push_token_provider.dart';
 import 'push_token_provider.dart';
 
 /// Cihaz kaydı akışını yöneten katman (Issue #74 / S7-05).
@@ -13,8 +14,11 @@ import 'push_token_provider.dart';
 ///
 /// Hiçbir metot istisna fırlatmaz.
 class DeviceRegistration {
+  /// [provider] verilmezse FCM kullanılır. Firebase başlatılamamışsa
+  /// ([FirebasePushTokenProvider.isConfigured] false) kayıt hiç denenmez ve
+  /// kullanıcıya hata gösterilmez.
   DeviceRegistration({
-    PushTokenProvider provider = const PushTokenYok(),
+    PushTokenProvider provider = const FirebasePushTokenProvider(),
     DeviceTokenService tokenService = const DeviceTokenService(),
   }) : _provider = provider,
        _tokenService = tokenService;

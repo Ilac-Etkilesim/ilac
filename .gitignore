@@ -28,3 +28,12 @@ ios/Flutter/flutter_export_environment.sh
 
 # Python önbelleği
 __pycache__/
+
+# Firebase istemci yapilandirmasi (#74).
+# Depo herkese acik; bu dosyadaki istemci API anahtari ile baskalari projeye
+# sahte cihaz kaydi yapip kotayi harcayabilir. Bildirim GONDERMEK icin gereken
+# sunucu kimligi bu dosyada degildir, ama yine de depoya girmez.
+# Her gelistirici kendi kopyasini Firebase Console'dan indirir; yoksa Gradle
+# eklentisi uygulanmaz ve derleme Firebase'siz surer (bkz. android/app/build.gradle.kts).
+android/app/google-services.json
+ios/Runner/GoogleService-Info.plist

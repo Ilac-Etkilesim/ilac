@@ -5,6 +5,27 @@ plugins {
     id("dev.flutter.flutter-gradle-plugin")
 }
 
+// Firebase (#74). google-services eklentisi yalnizca yapilandirma dosyasi
+// varsa uygulanir.
+//
+// Neden kosullu: depo herkese acik oldugu icin google-services.json
+// .gitignore'da (istemci API anahtari sizmasin). Eklenti kosulsuz
+// uygulansaydi dosyanin bulunmadigi her ortamda -- CI'daki build-apk dahil --
+// derleme processDebugGoogleServices adiminda kirilirdi.
+//
+// Dosya yoksa APK Firebase'siz derlenir: token uretilmez, cihaz kaydi hic
+// denenmez ve kullaniciya hata gosterilmez (bkz. PushTokenYok). Bu durum
+// sessizce "bildirim calisiyor" gibi gorunmez.
+val googleServicesJson = file("google-services.json")
+if (googleServicesJson.exists()) {
+    apply(plugin = "com.google.gms.google-services")
+} else {
+    logger.lifecycle(
+        "UYARI: android/app/google-services.json yok. APK Firebase'siz " +
+            "derleniyor; bu derlemede bildirim (FCM) calismaz."
+    )
+}
+
 android {
     namespace = "com.ilacetkilesim.yakinliktakip"
     compileSdk = flutter.compileSdkVersion
