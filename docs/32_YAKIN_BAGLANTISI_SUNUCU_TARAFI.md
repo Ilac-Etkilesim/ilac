@@ -7,8 +7,8 @@
 - `supabase/migrations/20261210_011_caregiver_invites.sql` — migration (001'den sonra; 002–008'e bağımlı değil)
 - `supabase/tests/caregiver_invites.sql` — senaryo testleri (kendi kendini geri alır; 001 + 002 + 011 ister)
 
-> **Durum: henüz uygulanmadı — ekip onayı bekleniyor.**
-> 011 migration'ı `ilac-dev`'e uygulanmadı. Yerelde CI ile aynı sırayla denendi (aşağıda).
+> **Durum: `ilac-dev`'e uygulandı (8 Aralık 2026); `caregiver_invites.sql` testi geçti.**
+> İki hesaplı canlı kontrol ve regresyon testleri henüz yapılmadı (aşağıdaki sonuç tablosu).
 > Numara: 008 dev'de; 009 ve 010 açık PR'larda alındığı için 011. Tarih öneki `20261210`
 > diğer migration'larla çakışmıyor.
 
@@ -226,9 +226,9 @@ CI PostgreSQL 17 kullanıyor, yerel deneme 16.2; bu deneme canlı doğrulamanın
 | 12 — Son durum | A'nın iki aktif bağlantısı, `accepted_at` dolu |
 | 13 — `list_my_caregivers()` | tek sürüm, parametresiz, definer + stable + sabit `search_path`; dönüş tam olarak yedi sütun (profilden yalnızca ad); A üç yakınını adıyla görür (iptal edilen dahil, aktifler önce); A yakınının profilini doğrudan select ile hâlâ göremez; başka hasta B yalnızca kendi yakınını görür; yakın Y hastasının diğer yakınlarını görmez (boş liste); oturumsuz `oturum_yok`; anon çalıştıramaz |
 
-## ilac-dev'e uygulama (ekip onayından SONRA)
+## ilac-dev'e uygulama
 
-**Henüz uygulanmadı — ekip onayı bekleniyor.**
+**8 Aralık 2026'da uygulandı.** Adımlar kayıt olarak duruyor; sonuçlar aşağıdaki tabloda.
 
 1. **Ekipten açık onay al** (CLAUDE.md) — Issue #99'a "011 uygulanıyor" yorumu yaz. Onay yoksa durma noktası burası.
 2. SQL Editor'de `select version();` ile sürümü not et. Takip tablosunu kontrol et:
@@ -291,24 +291,24 @@ rollback;
 
 ### Sonuç tablosu
 
-**Uygulama durumu:** Henüz uygulanmadı — ekip onayı bekleniyor
-**Onay veren / tarih:**
-**Uygulama tarihi:**
-**Uygulayan:**
-**PostgreSQL sürümü (`select version();`):**
+**Uygulama durumu:** Uygulandı; test geçti. İki hesaplı kontrol ve regresyon bekliyor.
+**Onay veren / tarih:** Ali (lider) — 8 Aralık 2026: "Eray onaylayınca uygulanabilir"; PR #111 aynı gün birleşti.
+**Uygulama tarihi:** 8 Aralık 2026
+**Uygulayan:** Metehan kontrol ettiğinde 011 takip tablosunda zaten kayıtlıydı (ilk uygulayan teyit edilmedi). Metehan aynı gün migration'ı yeniden çalıştırdı ve testi koştu.
+**PostgreSQL sürümü (`select version();`):** Bu oturumda bakılmadı (6 Aralık'ta 17.12 idi, docs/20).
 
 | Adım | Beklenen | Sonuç | Not |
 |---|---|---|---|
-| Uygulama öncesi takip tablosu ve nesne kontrolü | 011 nesneleri yok | | |
-| 011 hatasız uygulandı | Geçer | | |
-| Takip tablosuna kaydedildi (`20261210`, `011_caregiver_invites`) | Evet | | |
-| `caregiver_invites.sql` | `YAKIN DAVETİ SENARYOLARI GEÇTİ` | | |
-| `rls_scenarios.sql` | `TÜM SENARYOLAR GEÇTİ` | | |
-| `confirm_dose.sql` | `CONFIRM_DOSE SENARYOLARI GEÇTİ` | | |
-| `alert_events.sql` (007 uygulanmışsa) | `OLAY KAYDI SENARYOLARI GEÇTİ` | | |
-| İki hesaplı kontrol: bağlan → gör → iptal → göremez | Geçer | | |
-| Test verisi geri alındı (rollback) | Evet | | |
-| `service_role` hiçbir yerde paylaşılmadı | Evet | | |
+| Uygulama öncesi takip tablosu ve nesne kontrolü | 011 nesneleri yok | Beklenenden farklı | Takip tablosunda 001–007, 009, 010 ve 011 (`20261210`) kayıtlıydı; 011 daha önce uygulanmış. 008 kayıtlı değil. Nesne sorgusu çalıştırılmadı |
+| 011 hatasız uygulandı | Geçer | Geçti | Yeniden çalıştırıldı: `Success. No rows returned` (tekrar çalıştırılabilir olduğu canlıda da görüldü) |
+| Takip tablosuna kaydedildi (`20261210`, `011_caregiver_invites`) | Evet | Evet | Kayıt zaten vardı; ikinci insert `23505 duplicate key` ile reddedildi, tablo değişmedi |
+| `caregiver_invites.sql` | `YAKIN DAVETİ SENARYOLARI GEÇTİ` | Geçti | |
+| `rls_scenarios.sql` | `TÜM SENARYOLAR GEÇTİ` | Bakılmadı | |
+| `confirm_dose.sql` | `CONFIRM_DOSE SENARYOLARI GEÇTİ` | Bakılmadı | |
+| `alert_events.sql` (007 uygulanmışsa) | `OLAY KAYDI SENARYOLARI GEÇTİ` | Bakılmadı | |
+| İki hesaplı kontrol: bağlan → gör → iptal → göremez | Geçer | Bakılmadı | Ekranlar (PR #108) birleşince uygulama üzerinden yapılacak |
+| Test verisi geri alındı (rollback) | Evet | Evet | Test betiği `rollback` ile bitiyor |
+| `service_role` hiçbir yerde paylaşılmadı | Evet | Evet | |
 
 ## Bilinen sınırlar ve açık konular
 
