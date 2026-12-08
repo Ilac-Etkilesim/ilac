@@ -101,3 +101,22 @@ zorunlu kontrol yapılırsa, `supabase/`'e dokunmayan PR'larda bu kontrol hiç �
 GitHub onu sonsuza kadar bekler ve merge kilitlenir. Bu yüzden şimdilik zorunlu değil;
 kırmızıysa PR'ı inceleyen kişi görür. Zorunlu yapılmak istenirse workflow'daki `paths`
 filtresi kaldırılıp her PR'da çalıştırılmalı (iş kısa sürüyor).
+
+## Migration sürüm numarası denetimi
+
+Supabase, bir migration'ın **sürümünü** dosya adındaki ilk alt çizgiye kadar olan rakamlardan
+alır: `20261207_008_device_tokens.sql` → `20261207` (docs/19 §9). Uygulanan migration'lar
+`supabase_migrations.schema_migrations` tablosuna bu sürümle kaydedilir ve sürüm orada tekil
+olmak zorundadır. Aynı tarih önekiyle iki dosya olursa ikincisi kaydedilemez; Supabase'in GitHub
+entegrasyonu ileride bağlanırsa da ikincisini "zaten uygulanmış" sayabilir.
+
+Workflow'un ilk adımı ("Migration sürüm numaraları tekil mi?") bunu veritabanını kurmadan önce
+denetler; aynı öneki taşıyan iki dosya varsa iş hangi dosyalar olduğunu yazarak kırmızı olur.
+
+Yeni migration eklerken önek, `supabase/migrations/` altındaki **en büyük önekten büyük** ve
+**daha önce kullanılmamış** olmalı. Açık başka bir PR aynı öneki almışsa, hangisi sonra
+birleşirse onun dosyası yeniden adlandırılır (henüz ilac-dev'e uygulanmadıysa).
+
+> Bu denetim, `20261206_008_device_tokens.sql` ile `20261206_007_alert_events.sql` aynı
+> `20261206` sürümünü taşıdığı için eklendi; 008, 007 ilac-dev'e kaydedildikten sonra
+> `20261207_008_device_tokens.sql` olarak yeniden adlandırıldı.

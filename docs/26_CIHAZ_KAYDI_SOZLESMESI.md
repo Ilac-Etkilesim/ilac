@@ -15,8 +15,10 @@ FCM bir cihaza bildirim gönderirken o cihazın token'ını ister. Sunucu taraf�
 cihazlarda oturum açtığını bilmek zorunda. Bu bilgiyi tutan bir yer yok.
 
 Bugünkü durum: `device_tokens` tablosu `dev`'de **yok**; bu PR'daki
-`supabase/migrations/20261206_008_device_tokens.sql` ekliyor. Numara 008, çünkü
-005 (#85), 006 (#93) ve 007 (#94) açık PR'larda alınmış durumda.
+`supabase/migrations/20261207_008_device_tokens.sql` ekliyor. Numara 008, çünkü
+005 (#85), 006 (#93) ve 007 (#94) açık PR'larda alınmış durumda. Dosya ilk olarak
+`20261206` önekiyle eklenmişti; bu, ilac-dev'de 007'ye ait sürüm olduğu için önek
+`20261207` yapıldı (docs/19 §9, `supabase/ci/README.md`).
 
 ## Önerilen tablo
 
