@@ -160,7 +160,7 @@ void main() {
     expect(find.text('30.06.2099'), findsOneWidget);
     expect(find.text('Lot / Parti numarası'), findsOneWidget);
     expect(find.text('LOT12345'), findsOneWidget);
-    expect(find.text('Son kullanma tarihi geçmiş!'), findsNothing);
+    expect(find.text('Son kullanma tarihi geçmiş görünüyor.'), findsNothing);
   });
 
   testWidgets('Tarihi gecmis ilac icin uyari gosterilir', (tester) async {
@@ -180,10 +180,10 @@ void main() {
     await tester.tap(detay);
     await tester.pumpAndSettle();
 
-    expect(find.text('Son kullanma tarihi geçmiş!'), findsOneWidget);
+    expect(find.text('Son kullanma tarihi geçmiş görünüyor.'), findsOneWidget);
 
     expect(
-      find.text('Bu ilacı kullanmayın. Eczacınıza danışın.'),
+      find.text('Kullanmadan önce eczacınıza danışın.'),
       findsOneWidget,
     );
   });

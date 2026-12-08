@@ -98,7 +98,9 @@ class ScanResultSheet extends StatelessWidget {
 
               const SizedBox(height: 20),
 
-              if (scanResult != null) ...[
+              if (scanResult != null &&
+                  (scanResult!.expiryDate != null ||
+                      scanResult!.lotNumber != null)) ...[
                 _buildPackageInfo(scanResult!),
                 const SizedBox(height: 16),
               ],
@@ -197,7 +199,7 @@ class ScanResultSheet extends StatelessWidget {
     final expiry = scan.expiryDate;
 
     final expiryText = expiry == null
-        ? 'Okunamadı'
+        ? 'Karekodda yok'
         : '${expiry.day.toString().padLeft(2, '0')}.'
               '${expiry.month.toString().padLeft(2, '0')}.'
               '${expiry.year}';
@@ -229,15 +231,15 @@ class ScanResultSheet extends StatelessWidget {
           ),
           const SizedBox(height: 8),
           Text(
-            'Lot / Parti: ${scan.lotNumber ?? 'Okunamadı'}',
+            'Lot / Parti: ${scan.lotNumber ?? 'Karekodda yok'}',
             key: const Key('scan_lot_number'),
             style: const TextStyle(fontSize: 16),
           ),
           if (scan.isExpired) ...[
             const SizedBox(height: 12),
             _buildMedicalNoticeBox(
-              title: 'Son kullanma tarihi geçmiş!',
-              message: 'Bu ilacı kullanmayın. Eczacınıza danışın.',
+              title: 'Son kullanma tarihi geçmiş görünüyor.',
+              message: 'Kullanmadan önce eczacınıza danışın.',
               backgroundColor: kDangerBg,
               borderColor: kDangerRed,
               textColor: kDangerRed,

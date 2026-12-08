@@ -159,6 +159,8 @@ Future<void> sayfayiAc(
   required MedicationService service,
   CatalogResult result = bulunduSonuc,
   FakeRiskSource? riskSource,
+  DateTime? expiryDate,
+  String? lotNumber,
 }) async {
   await tester.pumpWidget(
     MaterialApp(
@@ -170,6 +172,8 @@ Future<void> sayfayiAc(
                 context,
                 result: result,
                 medicationService: service,
+                expiryDate: expiryDate,
+                lotNumber: lotNumber,
                 riskService: RiskService(
                   source: riskSource ?? FakeRiskSource(),
                 ),
@@ -213,6 +217,87 @@ Future<void> ilaciEkle(WidgetTester tester) async {
 }
 
 void main() {
+    group('Issue #76 - SKT ve lot kayit testleri', () {
+    testWidgets('SKT ve lot birlikte kaydedilir', (tester) async {
+      final kaynak = FakeAddSource();
+
+      await sayfayiAc(
+        tester,
+        service: MedicationService(
+          source: kaynak,
+          patientId: 'h-1',
+        ),
+        expiryDate: DateTime(2099, 6, 30),
+        lotNumber: 'LOT12345',
+      );
+
+      await ilaciEkle(tester);
+
+      expect(kaynak.eklemeSayisi, 1);
+      expect(kaynak.eklenen, isNotNull);
+      expect(kaynak.eklenen!['expiry_date'], '2099-06-30');
+      expect(kaynak.eklenen!['lot_number'], 'LOT12345');
+    });
+
+    testWidgets('Yalnizca SKT kaydedilebilir', (tester) async {
+      final kaynak = FakeAddSource();
+
+      await sayfayiAc(
+        tester,
+        service: MedicationService(
+          source: kaynak,
+          patientId: 'h-1',
+        ),
+        expiryDate: DateTime(2099, 12, 31),
+      );
+
+      await ilaciEkle(tester);
+
+      expect(kaynak.eklemeSayisi, 1);
+      expect(kaynak.eklenen, isNotNull);
+      expect(kaynak.eklenen!['expiry_date'], '2099-12-31');
+      expect(kaynak.eklenen!['lot_number'], isNull);
+    });
+
+    testWidgets('Yalnizca lot kaydedilebilir', (tester) async {
+      final kaynak = FakeAddSource();
+
+      await sayfayiAc(
+        tester,
+        service: MedicationService(
+          source: kaynak,
+          patientId: 'h-1',
+        ),
+        lotNumber: 'PARTI456',
+      );
+
+      await ilaciEkle(tester);
+
+      expect(kaynak.eklemeSayisi, 1);
+      expect(kaynak.eklenen, isNotNull);
+      expect(kaynak.eklenen!['expiry_date'], isNull);
+      expect(kaynak.eklenen!['lot_number'], 'PARTI456');
+    });
+
+    testWidgets('SKT ve lot olmadan ilac kaydedilebilir', (tester) async {
+      final kaynak = FakeAddSource();
+
+      await sayfayiAc(
+        tester,
+        service: MedicationService(
+          source: kaynak,
+          patientId: 'h-1',
+        ),
+      );
+
+      await ilaciEkle(tester);
+
+      expect(kaynak.eklemeSayisi, 1);
+      expect(kaynak.eklenen, isNotNull);
+      expect(kaynak.eklenen!['expiry_date'], isNull);
+      expect(kaynak.eklenen!['lot_number'], isNull);
+    });
+  });
   group('Listeme ekle — form', () {
     testWidgets('Ürün adı, doz ve saat alanları gösterilir', (tester) async {
       await sayfayiAc(

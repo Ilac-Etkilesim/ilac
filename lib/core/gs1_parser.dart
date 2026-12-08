@@ -17,6 +17,7 @@ class Gs1ScanResult {
 }
 
 /// GS1 karekodundan GTIN-14 ayrıştırılır.
+/// Bu işlem ilaç kimliğini veya tıbbi güvenliği doğrulamaz.
 String? extractGtin(String? raw) {
   if (raw == null || raw.isEmpty) return null;
 
@@ -28,6 +29,7 @@ String? extractGtin(String? raw) {
 
   if (value.isEmpty) return null;
 
+  // 14 haneden sonra fazladan rakam varsa sessizce yanlış bir GTIN üretmeyelim.
   final labelled = RegExp(r'\(01\)(\d{14})(?!\d)').firstMatch(value);
 
   if (labelled != null) {
@@ -149,6 +151,7 @@ Gs1ScanResult? parseGs1DataMatrix(String? raw) {
 }
 
 /// Elle girilen GTIN'i normalize eder.
+/// Elle giriş doğrulanmış ilaç anlamına gelmez.
 String? normalizeManualGtin(String input) {
   final cleaned = input.replaceAll(RegExp(r'[\s\-]'), '');
 

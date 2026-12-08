@@ -888,11 +888,11 @@ class _PatientPageState extends State<PatientPage> {
                               color: Colors.red,
                             ),
                             title: Text(
-                              'Son kullanma tarihi geçmiş!',
+                              'Son kullanma tarihi geçmiş görünüyor.',
                               style: TextStyle(color: Colors.red),
                             ),
                             subtitle: Text(
-                              'Bu ilacı kullanmayın. Eczacınıza danışın.',
+                              'Kullanmadan önce eczacınıza danışın.',
                             ),
                           ),
                       ],
