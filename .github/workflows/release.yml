@@ -116,6 +116,32 @@ jobs:
             echo "storeFile=upload-keystore.jks"
           } > android/key.properties
 
+      - name: Firebase yapılandırması (varsa)
+        # google-services.json Git'te yok (android/app/build.gradle.kts). Secret tanımlıysa APK
+        # Firebase'li derlenir ve yakın uyarısı bildirimlerini alabilir; yoksa APK yine derlenir,
+        # yalnızca telefona bildirim gelmez (docs/38).
+        env:
+          GOOGLE_SERVICES_JSON: ${{ secrets.GOOGLE_SERVICES_JSON }}
+        run: |
+          if [ -z "$GOOGLE_SERVICES_JSON" ]; then
+            echo "::warning::GOOGLE_SERVICES_JSON tanımlı değil; APK Firebase'siz derlenecek ve telefona bildirim gelmeyecek."
+            exit 0
+          fi
+          printf '%s' "$GOOGLE_SERVICES_JSON" > android/app/google-services.json
+          if ! python3 - <<'PY'
+          import json
+          with open("android/app/google-services.json", encoding="utf-8") as f:
+              d = json.load(f)
+          paketler = [c["client_info"]["android_client_info"]["package_name"] for c in d.get("client", [])]
+          assert "com.ilacetkilesim.yakinliktakip" in paketler, paketler
+          PY
+          then
+            rm -f android/app/google-services.json
+            echo "::error::GOOGLE_SERVICES_JSON okunamadı ya da com.ilacetkilesim.yakinliktakip paketini içermiyor."
+            exit 1
+          fi
+          echo "Firebase yapılandırması eklendi."
+
       - name: İmzalı APK derle
         env:
           SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
@@ -158,7 +184,7 @@ jobs:
 
       - name: Anahtar dosyalarını sil
         if: always()
-        run: rm -f android/key.properties android/app/upload-keystore.jks
+        run: rm -f android/key.properties android/app/upload-keystore.jks android/app/google-services.json
 
   release:
     # Yalnızca etiketle çalışır; PR'larda hiç çalışmaz.
