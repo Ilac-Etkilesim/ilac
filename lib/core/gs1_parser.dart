@@ -88,7 +88,7 @@ Gs1ScanResult? parseGs1DataMatrix(String? raw) {
   String? lot;
 
   // Parantezli GS1 gösterimi.
-  if (value.startsWith('(01)')) {
+  if (value.startsWith('(')) {
     final matches = RegExp(r'\((\d{2,4})\)([^(\x1D]*)').allMatches(value);
 
     for (final match in matches) {

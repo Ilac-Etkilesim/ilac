@@ -13,7 +13,7 @@
 - `.github/workflows/supabase-sql-tests.yml`: Edge Function testleri için yeni `edge-function-tests` işi
 - `.gitignore`: Firebase servis hesabı JSON'u için kural
 
-> **Durum: Henüz `ilac-dev`'e uygulanmadı; gerçek bildirim gönderilmedi.**
+> **Durum: Yalnızca §2 (migration 014) `ilac-dev`'e uygulandı (10 Aralık 2026). Fonksiyon yayımlanmadı, zamanlayıcı açılmadı; gerçek bildirim gönderilmedi.**
 > Aşağıdaki adımların her biri ekip onayı gerektirir (CLAUDE.md: migration, uzak veri değişikliği ve dış
 > sisteme bildirim gönderimi). Zamanlayıcı (§7) açıldığı an gerçek bildirimler gitmeye başlar.
 >
@@ -325,15 +325,15 @@ delete from vault.secrets where name in ('push_fonksiyon_url', 'push_cron_secret
 
 ### Sonuç tablosu
 
-**Uygulama durumu:** Uygulanmadı
-**Onay veren / tarih:** —
-**Uygulayan:** —
+**Uygulama durumu:** Kısmen: yalnızca §2 uygulandı (10 Aralık 2026). §1 ve §3–§8 bekliyor (Firebase tarafı: Ali).
+**Onay veren / tarih:** Metehan / 10 Aralık 2026 (yalnızca §2)
+**Uygulayan:** Metehan (§2, SQL Editor)
 
 | Adım | Beklenen | Sonuç | Not |
 |---|---|---|---|
 | §1 FCM API (V1) açık, anahtar üretildi | Evet | | |
-| §2 014 çalıştırıldı, takip tablosu | Hatasız; `('20261213', '014_alert_push_deliveries')` | | |
-| §2 `alert_push_deliveries.sql` | Sonda GEÇTİ | | |
+| §2 014 çalıştırıldı, takip tablosu | Hatasız; `('20261213', '014_alert_push_deliveries')` | Geçti | Öncesinde 007 ve 008 kayıtlıydı, `alert_deliveries` tablosu yoktu. `Success. No rows returned`; satır eklendi. Tabloda 0 satır. |
+| §2 `alert_push_deliveries.sql` | Sonda GEÇTİ | Geçti | `GÖNDERİM KAYDI SENARYOLARI GEÇTİ`; rollback. |
 | §3 Secret'lar | `FCM_SERVICE_ACCOUNT`, `PUSH_CRON_SECRET` tanımlı | | Değerler yazılmaz |
 | §4 Yayım | `--no-verify-jwt` ile yayımlandı | | |
 | §5 Elle tur (bekleyen yok) | `ayrilan: 0`, hata yok | | |

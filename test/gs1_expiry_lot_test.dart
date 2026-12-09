@@ -69,6 +69,14 @@ void main() {
       expect(result?.lotNumber, 'ABC123');
     });
 
+    test('Parantezli veride GTIN ilk alan olmasa da SKT ve lot okunur', () {
+      final result = parseGs1DataMatrix('(17)271231(10)ABC123(01)$gtin');
+
+      expect(result?.gtin, gtin);
+      expect(result?.expiryDate, DateTime(2027, 12, 31));
+      expect(result?.lotNumber, 'ABC123');
+    });
+
     test('Parantezsiz karekod okunur', () {
       final result = parseGs1DataMatrix(
         '01${gtin}1727123110ABC123',
