@@ -34,6 +34,7 @@ class DoseItem {
     required this.time,
     this.medicationId,
     this.isDemo = false,
+    this.pharmacistNote,
     this.taken = false,
     this.serverConfirmed = false,
   });
@@ -53,6 +54,7 @@ class DoseItem {
 
   /// Katalog kaydı DEMO ürün olarak işaretliyse true.
   final bool isDemo;
+  final String? pharmacistNote;
 
   /// Bu cihazda alındı olarak işaretlendi mi.
   bool taken;
@@ -89,6 +91,7 @@ class DoseItem {
       time: medication.scheduledTime,
       medicationId: medication.id,
       isDemo: medication.isDemo,
+      pharmacistNote: medication.pharmacistNote,
     );
   }
 }
@@ -849,6 +852,26 @@ class _PatientPageState extends State<PatientPage> {
                       'DEMO ürün kaydı',
                       style: TextStyle(fontSize: 13, color: Color(0xFF526783)),
                     ),
+                  if (dose.pharmacistNote != null &&
+                      dose.pharmacistNote!.trim().isNotEmpty)
+                    Container(
+                      key: ValueKey('pharmacist_note_${dose.localId}'),
+                      margin: const EdgeInsets.only(top: 8, bottom: 8),
+                      padding: const EdgeInsets.all(10),
+                      decoration: BoxDecoration(
+                        color: const Color(0xFFFFF4D6),
+                        borderRadius: BorderRadius.circular(10),
+                      ),
+                      child: Text(
+                        'Eczacı uyarısı:\n${dose.pharmacistNote!}',
+                        style: const TextStyle(
+                          fontSize: 13,
+                          color: Color(0xFF92400E),
+                          fontWeight: FontWeight.w600,
+                        ),
+                      ),
+                    ),
+
                   if (_hasReminder(dose) == true)
                     Text(
                       'Hatırlatma: ${_reminderTime(dose)}',
