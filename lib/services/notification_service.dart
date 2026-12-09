@@ -56,9 +56,9 @@ class NotificationService {
   /// Yakın uyarısı bildirimlerinin kimlik aralığı.
   ///
   /// Hatırlatma kimlikleri `_serverIdStart` (+ erteleme için bir o kadarı)
-  /// ile 0x40000000'a kadar uzanır; bu aralık onların üstünde başlar, yani
+  /// ile 0x5FFFFFFF'a kadar uzanır; bu aralık onların üstünde başlar, yani
   /// bir uyarı bildirimi hiçbir hatırlatmanın yerine geçmez.
-  static const _pushAlertIdStart = 0x50000000;
+  static const _pushAlertIdStart = 0x60000000;
 
   /// Sunucunun gönderdiği bildirim kanalı (docs/37). Kanal uygulamada
   /// oluşturulmazsa Android bildirimi varsayılan kanala düşürür.

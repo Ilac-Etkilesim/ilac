@@ -61,7 +61,7 @@ void main() {
 
   test('ön planda gelen uyarı bildirimi uygulama gösterir', () async {
     final kaynak = SahtePushMessageSource();
-    final kopru = AlertPushBridge(source: kaynak);
+    final kopru = AlertPushBridge(source: kaynak, hasSession: () => true);
     await kopru.start();
 
     kaynak.onPlandaGeldi(yakinUyarisi);
@@ -82,10 +82,23 @@ void main() {
     await kaynak.kapat();
   });
 
+  test('oturum kapalıyken mesaj ve dokunuş atlanır', () async {
+    final kaynak = SahtePushMessageSource();
+    final kopru = AlertPushBridge(source: kaynak, hasSession: () => false);
+    await kopru.start();
+    kaynak.onPlandaGeldi(yakinUyarisi);
+    kaynak.bildirimeDokunuldu(yakinUyarisi);
+    await Future<void>.delayed(Duration.zero);
+    expect(gosterilen, isEmpty);
+    expect(NotificationService.instance.selectedAlertId.value, isNull);
+    await kopru.dispose();
+    await kaynak.kapat();
+  });
+
   test('kanal açılışta oluşturulur; yoksa Android varsayılana düşürür',
       () async {
     final kaynak = SahtePushMessageSource();
-    final kopru = AlertPushBridge(source: kaynak);
+    final kopru = AlertPushBridge(source: kaynak, hasSession: () => true);
     await kopru.start();
 
     expect(kurulanKanallar, hasLength(1));
@@ -101,7 +114,7 @@ void main() {
   test('arka plandaki bildirime dokunulunca İKİNCİ bildirim gösterilmez',
       () async {
     final kaynak = SahtePushMessageSource();
-    final kopru = AlertPushBridge(source: kaynak);
+    final kopru = AlertPushBridge(source: kaynak, hasSession: () => true);
     await kopru.start();
 
     kaynak.bildirimeDokunuldu(yakinUyarisi);
@@ -117,7 +130,7 @@ void main() {
 
   test('uygulama kapalıyken dokunulan bildirim açılışta okunur', () async {
     final kaynak = SahtePushMessageSource(baslangicMesaji: yakinUyarisi);
-    final kopru = AlertPushBridge(source: kaynak);
+    final kopru = AlertPushBridge(source: kaynak, hasSession: () => true);
 
     await kopru.start();
 
@@ -133,7 +146,7 @@ void main() {
       configured: false,
       baslangicMesaji: yakinUyarisi,
     );
-    final kopru = AlertPushBridge(source: kaynak);
+    final kopru = AlertPushBridge(source: kaynak, hasSession: () => true);
 
     await kopru.start();
 
@@ -147,7 +160,7 @@ void main() {
 
   test('yakın uyarısı olmayan veri mesajı bildirim göstermez', () async {
     final kaynak = SahtePushMessageSource();
-    final kopru = AlertPushBridge(source: kaynak);
+    final kopru = AlertPushBridge(source: kaynak, hasSession: () => true);
     await kopru.start();
 
     kaynak.onPlandaGeldi({'tur': 'baska_sey', 'alert_id': 'a-9'});
@@ -163,7 +176,7 @@ void main() {
 
   test('köprü iki kez kurulsa da tek bildirim gösterilir', () async {
     final kaynak = SahtePushMessageSource();
-    final kopru = AlertPushBridge(source: kaynak);
+    final kopru = AlertPushBridge(source: kaynak, hasSession: () => true);
     await kopru.start();
     await kopru.start();
 
@@ -179,7 +192,7 @@ void main() {
   test('ön planda gösterilen bildirime dokunmak uyarı ekranına yönlendirir',
       () async {
     final kaynak = SahtePushMessageSource();
-    final kopru = AlertPushBridge(source: kaynak);
+    final kopru = AlertPushBridge(source: kaynak, hasSession: () => true);
     await kopru.start();
 
     kaynak.onPlandaGeldi(yakinUyarisi);
@@ -198,7 +211,8 @@ void main() {
 
     expect(id, NotificationService.alertNotificationId('a-1'));
     expect(id, isNot(NotificationService.alertNotificationId('a-2')));
-    // Hatırlatma + erteleme kimlikleri 0x40000000'a kadar uzanır.
-    expect(id, greaterThan(0x40000000));
+    final sonErteleme = NotificationService.snoozeReminderId(0x3FFFFFFF);
+    expect(id, greaterThan(sonErteleme));
+    expect(id, inInclusiveRange(0x60000000, 0x6FFFFFFF));
   });
 }

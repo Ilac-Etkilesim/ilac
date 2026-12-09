@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 import 'ui/medication_app.dart';
 import 'services/alert_push_bridge.dart';
+import 'services/auth_service.dart';
 import 'services/firebase_push_token_provider.dart';
 import 'services/notification_service.dart';
 Future<void> main() async {
@@ -45,7 +46,7 @@ Future<void> main() async {
   // uygulama bildirime dokunularak kapalıdan açıldıysa o mesaj burada
   // okunur ve ilk ekran onu görebilsin diye beklenir.
   try {
-    await AlertPushBridge().start();
+    await AlertPushBridge(hasSession: () => const AuthService().isAuthenticated).start();
   } catch (e) {
     debugPrint('Bildirim köprüsü kurulamadı: $e');
   }

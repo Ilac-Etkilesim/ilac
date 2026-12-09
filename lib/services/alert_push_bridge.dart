@@ -27,10 +27,13 @@ import 'push_message_source.dart';
 class AlertPushBridge {
   AlertPushBridge({
     PushMessageSource source = const FirebasePushMessageSource(),
+    required bool Function() hasSession,
     NotificationService? notifications,
-  }) : _source = source,
+  }) : _hasSession = hasSession,
+       _source = source,
        _notifications = notifications ?? NotificationService.instance;
 
+  final bool Function() _hasSession;
   final PushMessageSource _source;
   final NotificationService _notifications;
 
@@ -62,6 +65,7 @@ class AlertPushBridge {
   }
 
   Future<void> _onPlandaGelen(Map<String, dynamic> data) async {
+    if (!_hasSession()) return;
     final uyari = PushAlert.fromData(data);
     if (uyari == null) return;
 
@@ -73,6 +77,7 @@ class AlertPushBridge {
   }
 
   void _dokunuldu(Map<String, dynamic> data) {
+    if (!_hasSession()) return;
     final uyari = PushAlert.fromData(data);
     if (uyari == null) return;
 

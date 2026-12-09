@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 import '../core/gs1_parser.dart';
 import '../models/risk_result.dart';
 import '../services/auth_service.dart';
@@ -135,6 +136,7 @@ class HomeShell extends StatefulWidget {
 
 class _HomeShellState extends State<HomeShell> {
   int selectedIndex = 0;
+  bool _alertHistoryOpen = false;
 
   late final DeviceRegistration _deviceRegistration =
       widget.deviceRegistration ?? DeviceRegistration();
@@ -199,7 +201,17 @@ class _HomeShellState extends State<HomeShell> {
       return;
     }
 
-    if (izin != false || !mounted) return;
+    if (!mounted || izin == null) return;
+    final userId = widget.authService.currentUser?.id;
+    if (userId == null) return;
+    final key = 'bildirim_izni_uyarisi_$userId';
+    final prefs = await SharedPreferences.getInstance();
+    if (!mounted || widget.authService.currentUser?.id != userId) return;
+    if (izin) {
+      if (prefs.containsKey(key)) await prefs.remove(key);
+      return;
+    }
+    if (prefs.getBool(key) == true) return;
 
     ScaffoldMessenger.of(context).showSnackBar(
       const SnackBar(
@@ -212,6 +224,7 @@ class _HomeShellState extends State<HomeShell> {
         ),
       ),
     );
+    await prefs.setBool(key, true);
   }
 
   /// Cihaz kaydı başarısızsa nedenini söyler.
@@ -249,11 +262,22 @@ class _HomeShellState extends State<HomeShell> {
     // Kimlik tüketildi; aynı dokunuş ekranı ikinci kez açmasın.
     NotificationService.instance.selectedAlertId.value = null;
 
+    if (widget.authService.currentUser == null || widget.isDemoMode) return;
     setState(() => selectedIndex = 1);
 
-    Navigator.of(context).push(
-      MaterialPageRoute(builder: (_) => const AlertHistoryPage()),
-    );
+    _openAlertHistory();
+  }
+
+  Future<void> _openAlertHistory() async {
+    if (_alertHistoryOpen) return;
+    _alertHistoryOpen = true;
+    try {
+      await Navigator.of(context).push<void>(
+        MaterialPageRoute(builder: (_) => const AlertHistoryPage()),
+      );
+    } finally {
+      _alertHistoryOpen = false;
+    }
   }
 
   @override
@@ -402,6 +426,7 @@ class _HomeShellState extends State<HomeShell> {
       if (!mounted) return;
 
       await widget.authService.signOut();
+      NotificationService.instance.selectedAlertId.value = null;
 
       if (!mounted) return;
 
@@ -493,9 +518,7 @@ class _HomeShellState extends State<HomeShell> {
             key: const Key('open_alert_history'),
             icon: const Icon(Icons.history_rounded),
             tooltip: 'Uyarı Geçmişi',
-            onPressed: () => Navigator.of(context).push(
-              MaterialPageRoute(builder: (_) => const AlertHistoryPage()),
-            ),
+            onPressed: _openAlertHistory,
           ),
           IconButton(
             icon: const Icon(Icons.logout),

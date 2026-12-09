@@ -74,6 +74,9 @@ void main() {
     await tester.pumpAndSettle();
 
     expect(find.byType(AlertHistoryPage), findsOneWidget);
+    NotificationService.instance.selectedAlertId.value = 'a-2';
+    await tester.pumpAndSettle();
+    expect(find.byType(AlertHistoryPage, skipOffstage: false), findsOneWidget);
     // Kimlik tüketilir; ekran ikinci kez açılmaz.
     expect(NotificationService.instance.selectedAlertId.value, isNull);
   });
@@ -101,6 +104,15 @@ void main() {
       reason: 'İzin kapalıyken sunucu bildirimi gönderse de telefon hiçbir '
           'şey göstermez; bunu sessizce geçmek yanıltıcı olurdu.',
     );
+  });
+
+  testWidgets('İzin reddi bir sonraki girişte tekrarlanmaz', (tester) async {
+    bildirimIzni = false;
+    await ekraniAc(tester);
+    expect(find.byKey(const Key('bildirim_izni_reddedildi')), findsOneWidget);
+    await tester.pumpWidget(const SizedBox());
+    await ekraniAc(tester);
+    expect(find.byKey(const Key('bildirim_izni_reddedildi')), findsNothing);
   });
 
   testWidgets('İzin açıkken uyarı gösterilmez', (tester) async {
