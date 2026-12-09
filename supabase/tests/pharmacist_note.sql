@@ -1,7 +1,9 @@
 -- =============================================================================
 -- ECZACI UYARISI TESTLERİ (Issue #62 / S5-03)
 -- =============================================================================
--- 012_pharmacist_note migration'ı uygulandıktan sonra çalıştırılır.
+-- 012_pharmacist_note ve 016_server_medication_note uygulandıktan sonra çalıştırılır.
+-- 016'dan beri not sunucuda üretilir: istemcinin gönderdiği metin yok sayılır
+-- (#131). Ayrıntılı senaryolar: server_medication_note.sql
 -- Tüm test verileri kurgusaldır.
 -- Test sonunda ROLLBACK ile bütün değişiklikler geri alınır.
 -- =============================================================================
@@ -63,7 +65,8 @@ select set_config(
   true
 );
 
--- 2) Hasta kendi ilacini eczaci notuyla ekleyebilmeli
+-- 2) Hasta kendi ilacini ekleyebilmeli; gonderdigi not yok sayilip sunucu notu yazilmali
+--    (DEMO urun -> "tamamlanamadi" notu)
 
 insert into public.patient_medications (
   patient_id,
@@ -89,34 +92,56 @@ begin
       '00000000-0000-4000-8000-0000000062a1'
       and scheduled_time = '08:00'
       and pharmacist_note =
-        'Risk degerlendirmesi tamamlanamadi. Eczaciniza danisiniz.'
-  ), '2: Eczaci notu kaydedilemedi';
+        'DEMO · Etkileşim kontrolü tamamlanamadı. Eczacınıza danışın. '
+        'Bu kayıt, ilacın güvenli olduğu anlamına gelmez.'
+  ), '2: Sunucu notu yazilmadi ya da istemci notu kaydedildi';
 end $$;
 
--- 3) 500 karakteri asan not reddedilmeli
+-- 3) 500 karakteri asan istemci notu yok sayilmali; kisit veritabaninda korunmali
+
+insert into public.patient_medications (
+  patient_id,
+  product_gtin,
+  dose_label,
+  scheduled_time,
+  pharmacist_note
+)
+values (
+  '00000000-0000-4000-8000-0000000062a1',
+  '99980000006409',
+  '1 tablet',
+  '14:00',
+  repeat('A', 501)
+);
+
+do $$
+begin
+  assert exists (
+    select 1
+    from public.patient_medications
+    where patient_id =
+      '00000000-0000-4000-8000-0000000062a1'
+      and scheduled_time = '14:00'
+      and char_length(pharmacist_note) <= 500
+      and pharmacist_note <> repeat('A', 501)
+  ), '3a: 501 karakterlik istemci notu yok sayilmadi';
+end $$;
+
+reset role;
 
 do $$
 declare
   v_constraint text;
 begin
   begin
-    insert into public.patient_medications (
-      patient_id,
-      product_gtin,
-      dose_label,
-      scheduled_time,
-      pharmacist_note
-    )
-    values (
-      '00000000-0000-4000-8000-0000000062a1',
-      '99980000006409',
-      '1 tablet',
-      '14:00',
-      repeat('A', 501)
-    );
+    update public.patient_medications
+    set pharmacist_note = repeat('A', 501)
+    where patient_id =
+      '00000000-0000-4000-8000-0000000062a1'
+      and scheduled_time = '14:00';
 
     raise exception
-      '3 BASARISIZ: 501 karakterlik not kabul edildi';
+      '3b BASARISIZ: 501 karakterlik not kabul edildi';
 
   exception when check_violation then
     get stacked diagnostics
@@ -124,9 +149,17 @@ begin
 
     assert v_constraint =
       'patient_medications_pharmacist_note_length',
-      '3: Beklenen uzunluk kisitlamasi calismadi';
+      '3b: Beklenen uzunluk kisitlamasi calismadi';
   end;
 end $$;
+
+set local role authenticated;
+
+select set_config(
+  'request.jwt.claims',
+  '{"sub":"00000000-0000-4000-8000-0000000062a1","role":"authenticated"}',
+  true
+);
 
 -- 4) Eczaci notu sonradan degistirilememeli
 
@@ -202,8 +235,8 @@ begin
     from public.patient_medications
     where patient_id =
       '00000000-0000-4000-8000-0000000062a1'
-  ) = 1,
-    '6a: Hasta A icin yalnizca bir kayit olmali';
+  ) = 2,
+    '6a: Hasta A icin iki kayit olmali (08:00 ve 14:00)';
 
   assert (
     select count(*)
@@ -218,9 +251,11 @@ begin
     from public.patient_medications
     where patient_id =
       '00000000-0000-4000-8000-0000000062a1'
+      and scheduled_time = '08:00'
       and pharmacist_note =
-        'Risk degerlendirmesi tamamlanamadi. Eczaciniza danisiniz.'
-  ), '6c: Orijinal eczaci notu korunmali';
+        'DEMO · Etkileşim kontrolü tamamlanamadı. Eczacınıza danışın. '
+        'Bu kayıt, ilacın güvenli olduğu anlamına gelmez.'
+  ), '6c: Sunucu notu degismeden korunmali';
 end $$;
 
 select 'PHARMACIST_NOTE SENARYOLARI GECTI' as sonuc;
