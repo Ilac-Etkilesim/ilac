@@ -352,6 +352,63 @@ void main() {
       },
     );
 
+    testWidgets(
+      'davet süresi ekranda geri sayar ve süre dolunca "Süresi doldu" yazar',
+      (tester) async {
+        // Gerçek saat yerine elle ilerletilen saat: 30 saniyelik sayaç
+        // her tetiklendiğinde metin bu saate göre yeniden hesaplanır.
+        var simdi = DateTime(2026, 12, 9, 12, 0);
+        final expiresAt = simdi.add(const Duration(minutes: 10));
+        final source = _FakeCaregiverManagementSource(
+          inviteResponse: {
+            'code': 'YKN-1234',
+            'expires_at': expiresAt.toUtc().toIso8601String(),
+          },
+        );
+
+        await tester.binding.setSurfaceSize(const Size(480, 1800));
+        addTearDown(() => tester.binding.setSurfaceSize(null));
+        await tester.pumpWidget(
+          MaterialApp(
+            home: CaregiverManagementPage(
+              service: CaregiverManagementService(source: source),
+              now: () => simdi,
+            ),
+          ),
+        );
+        await tester.pumpAndSettle();
+
+        await tester.tap(find.byKey(const Key('create_invite_button')));
+        await tester.pumpAndSettle();
+
+        final sureKutusu = find.byKey(const Key('invite_expiry_text'));
+        String sureMetni() => tester.widget<Text>(sureKutusu).data!;
+
+        expect(sureMetni(), startsWith('10 dakika geçerli'));
+
+        // Saat ilerledi ama sayaç henüz tetiklenmedi: metin değişmez.
+        simdi = simdi.add(const Duration(minutes: 4));
+        await tester.pump();
+        expect(sureMetni(), startsWith('10 dakika geçerli'));
+
+        // 30 saniyelik sayaç tetiklenince metin güncellenir.
+        await tester.pump(const Duration(seconds: 30));
+        expect(sureMetni(), startsWith('6 dakika geçerli'));
+
+        simdi = expiresAt.subtract(const Duration(seconds: 20));
+        await tester.pump(const Duration(seconds: 30));
+        expect(sureMetni(), startsWith('1 dakikadan az kaldı'));
+
+        simdi = expiresAt.add(const Duration(seconds: 1));
+        await tester.pump(const Duration(seconds: 30));
+        expect(sureMetni(), startsWith('Süresi doldu'));
+
+        // Süre dolduktan sonra metin sabit kalır.
+        await tester.pump(const Duration(minutes: 5));
+        expect(sureMetni(), startsWith('Süresi doldu'));
+      },
+    );
+
     testWidgets('bağlı yakınlar ad ve bağlantı tarihiyle listelenir',
         (tester) async {
       final source = _FakeCaregiverManagementSource(

@@ -18,9 +18,14 @@ class CaregiverManagementPage extends StatefulWidget {
   const CaregiverManagementPage({
     super.key,
     this.service = const CaregiverManagementService(),
+    this.now = DateTime.now,
   });
 
   final CaregiverManagementService service;
+
+  /// Şimdiki zaman. Testler davet süresinin geri sayımını gerçek saati
+  /// beklemeden denetleyebilsin diye dışarıdan verilebilir.
+  final DateTime Function() now;
 
   @override
   State<CaregiverManagementPage> createState() =>
@@ -101,7 +106,7 @@ class _CaregiverManagementPageState extends State<CaregiverManagementPage> {
       }
       setState(() {});
       // Süresi dolduktan sonra metin artık değişmez.
-      if (!invite.expiresAt.isAfter(DateTime.now())) timer.cancel();
+      if (!invite.expiresAt.isAfter(widget.now())) timer.cancel();
     });
   }
 
@@ -450,7 +455,7 @@ class _CaregiverManagementPageState extends State<CaregiverManagementPage> {
                         const SizedBox(width: 6),
                         Flexible(
                           child: Text(
-                            formatInviteExpiry(invite.expiresAt),
+                            formatInviteExpiry(invite.expiresAt, widget.now()),
                             key: const Key('invite_expiry_text'),
                             textAlign: TextAlign.center,
                             style: const TextStyle(
