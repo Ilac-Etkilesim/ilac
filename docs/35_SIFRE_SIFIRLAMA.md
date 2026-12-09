@@ -1,4 +1,4 @@
-# 30 · Şifremi Unuttum (e-posta kodu ile şifre sıfırlama)
+# 35 · Şifremi Unuttum (e-posta kodu ile şifre sıfırlama)
 
 > DEMO prototipi. Gerçek hasta hesabı yoktur; yalnızca test kullanıcıları içindir.
 
@@ -14,7 +14,8 @@ Giriş ekranı → **Şifremi unuttum** → 3 adım:
 3. **Yeni şifre:** iki kez girilir (en az 6 karakter, eşleşmeli) →
    `updateUser(UserAttributes(password: ...))` → **oturum kapatılır**. Giriş ekranına
    dönülür, e-posta alanı doldurulur, "Şifreniz değiştirildi. Yeni şifrenizle giriş
-   yapabilirsiniz." gösterilir. Kullanıcı kendisi giriş yapar.
+   yapabilirsiniz." giriş ekranının bilgi kutusunda gösterilir. Kullanıcı kendisi
+   giriş yapar.
 
 Supabase bağlı değilse (DEMO modu) üç adım da anlaşılır bir mesajla durur, uygulama çökmez.
 
@@ -51,9 +52,30 @@ olarak gösterir. Demo öncesi birden çok deneme yapılacaksa özel SMTP gereke
 | `otp_expired`, "Token has expired or is invalid" | Kod hatalı veya süresi dolmuş… |
 | `over_email_send_rate_limit`, "Email rate limit exceeded" | Kısa sürede çok fazla kod istendi… |
 | `same_password` | Yeni şifre eski şifrenizden farklı olmalıdır. |
-| `weak_password`, "Password should be at least…" | Şifre en az 6 karakter olmalıdır. |
-| "User not found" | İşlem tamamlanamadı… (hesabın varlığı söylenmez) |
+| `weak_password`, "Password should be at least N…" | Şifre en az N karakter olmalıdır. (N sunucunun bildirdiği sınır) |
+| "Password should contain…" | Şifre … farklı karakter türleri içermelidir. |
+| Genel istek sınırı (`over_request_rate_limit`, 429) | Çok fazla deneme yapıldı… |
+| `email_address_invalid`, "Unable to validate email address" | Lütfen geçerli bir e-posta adresi giriniz. |
 | Ağ hatası | Sunucuya bağlanılamadı… |
+| Diğer her şey ("User not found", "User already registered" dahil) | İşlem tamamlanamadı. Lütfen bilgilerinizi kontrol edip tekrar deneyiniz. |
+
+Eşleme bir izin listesidir: giriş ve kayıt akışının metinleri kullanılmaz. Listede
+olmayan hata, hesabın var olup olmadığını ele vermemek için nötr metne düşer.
+
+## Kurtarma oturumu ve sınırları
+
+Kod doğrulanınca Supabase geçici bir oturum açar. Şifre değiştirilmeden çıkılırsa bu
+oturum kapatılır; aksi halde uygulama sonraki açılışta şifre sormadan içeri alırdı.
+
+- **3. adımda geri dönmek:** Sayfa kapanırken oturum kapatılır.
+- **Kod doğrulanırken geri dönmek:** Doğrulama sayfa kapandıktan sonra sonuçlanırsa
+  açılan oturum hemen kapatılır.
+- **Sınır:** 2. adımdan sonra uygulama işletim sistemi tarafından öldürülürse
+  (görev yöneticisinden kapatma, pil tasarrufu) sayfanın kapanış kodu çalışmaz ve
+  kurtarma oturumu telefonda kalır. Uygulama yeniden açıldığında şifresiz içeri alınır.
+  Bu, kimlik doğrulama atlatması değildir: akışı başlatan kişi e-posta kutusuna zaten
+  erişebiliyor. Kapatmak için açılışta "kurtarma oturumu" işaretini kontrol eden bir
+  ek gerekir; şimdilik kapsam dışı.
 
 ## Dosyalar
 

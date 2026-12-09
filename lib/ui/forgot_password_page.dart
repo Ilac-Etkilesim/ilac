@@ -86,6 +86,9 @@ class _ForgotPasswordPageState extends State<ForgotPasswordPage> {
   }
 
   Future<void> _run(Future<void> Function() action) async {
+    // Tek kullanımlık kodla ikinci bir çağrı, ilki başarılı olsa bile
+    // "kod geçersiz" hatası basardı.
+    if (_isLoading) return;
     setState(() {
       _errorMessage = null;
       _isLoading = true;
@@ -128,8 +131,15 @@ class _ForgotPasswordPageState extends State<ForgotPasswordPage> {
         email: _emailController.text,
         code: _codeController.text,
       );
+      if (!mounted) {
+        // Kod doğrulanırken sayfa kapatıldı (geri tuşu vb.): dispose() o anda
+        // açık oturum görmediği için kapatmadı. Doğrulamanın açtığı kurtarma
+        // oturumunu burada kapat; yoksa uygulama sonraki açılışta şifresiz
+        // içeri alırdı.
+        unawaited(widget.service.cancelRecovery());
+        return;
+      }
       _recoverySessionOpen = true;
-      if (!mounted) return;
       setState(() {
         _step = _Step.newPassword;
         _infoMessage = 'Kod doğrulandı. Şimdi yeni şifrenizi belirleyiniz.';
@@ -237,7 +247,10 @@ class _ForgotPasswordPageState extends State<ForgotPasswordPage> {
             keyboardType: TextInputType.emailAddress,
             autocorrect: false,
             textInputAction: TextInputAction.done,
-            onFieldSubmitted: (_) => _sendCode(),
+            // Düğme gibi klavyenin "bitti" tuşu da işlem sürerken yok sayılır.
+            onFieldSubmitted: (_) {
+              if (!_isLoading) _sendCode();
+            },
             decoration: _decoration('ornek@alanadi.com', Icons.email_outlined),
             validator: (v) {
               final value = v?.trim() ?? '';
@@ -264,7 +277,9 @@ class _ForgotPasswordPageState extends State<ForgotPasswordPage> {
             autocorrect: false,
             maxLength: PasswordResetService.codeLength,
             textInputAction: TextInputAction.done,
-            onFieldSubmitted: (_) => _verifyCode(),
+            onFieldSubmitted: (_) {
+              if (!_isLoading) _verifyCode();
+            },
             style: const TextStyle(fontSize: 22, letterSpacing: 6),
             decoration: _decoration('••••••', Icons.pin_outlined),
             validator: (v) {
@@ -307,7 +322,9 @@ class _ForgotPasswordPageState extends State<ForgotPasswordPage> {
             controller: _passwordAgainController,
             obscureText: _obscure,
             textInputAction: TextInputAction.done,
-            onFieldSubmitted: (_) => _updatePassword(),
+            onFieldSubmitted: (_) {
+              if (!_isLoading) _updatePassword();
+            },
             decoration: _decoration('••••••••', Icons.lock_outline),
             validator: (v) {
               if (v != _passwordController.text) return 'Şifreler eşleşmiyor.';

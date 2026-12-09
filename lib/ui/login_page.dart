@@ -112,7 +112,10 @@ class _LoginPageState extends State<LoginPage> {
   /// Şifre sıfırlama ekranını açar. Başarılı dönüşte e-postayı doldurur ve
   /// kullanıcıya yeni şifresiyle giriş yapabileceğini söyler.
   Future<void> _openForgotPassword() async {
-    setState(() => _errorMessage = null);
+    setState(() {
+      _errorMessage = null;
+      _infoMessage = null;
+    });
     final email = await Navigator.of(context).push<String>(
       MaterialPageRoute(
         builder: (_) => ForgotPasswordPage(
@@ -125,14 +128,9 @@ class _LoginPageState extends State<LoginPage> {
     if (!mounted || email == null) return;
     _emailController.text = email;
     _passwordController.clear();
-    ScaffoldMessenger.of(context).showSnackBar(
-      const SnackBar(
-        content: Text(
-          'Şifreniz değiştirildi. Yeni şifrenizle giriş yapabilirsiniz.',
-          style: TextStyle(fontSize: 15),
-        ),
-      ),
-    );
+    // Kayıt akışıyla aynı desen: sonuç ekrandaki bilgi kutusunda gösterilir.
+    setState(() => _infoMessage =
+        'Şifreniz değiştirildi. Yeni şifrenizle giriş yapabilirsiniz.');
   }
 
   void _continueAsDemo() {

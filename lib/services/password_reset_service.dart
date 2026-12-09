@@ -94,8 +94,17 @@ class PasswordResetService {
   /// kullanıcı şifre girmeden içeri alınırdı.
   Future<void> cancelRecovery() => authService.signOut();
 
-  /// Şifre sıfırlamaya özgü hataları Türkçeleştirir; gerisini giriş
-  /// hatalarıyla aynı eşlemeye bırakır.
+  /// Bilinmeyen her hata için gösterilen nötr metin. Hesabın var olup
+  /// olmadığı hakkında hiçbir şey söylemez.
+  static const neutralErrorMessage =
+      'İşlem tamamlanamadı. Lütfen bilgilerinizi kontrol edip tekrar deneyiniz.';
+
+  /// Şifre sıfırlama hatalarını Türkçeleştirir.
+  ///
+  /// Yalnızca bu akışta anlamı olan ve hesabın varlığını ele vermeyen
+  /// hatalar açık metne çevrilir (izin listesi). Giriş ve kayıt akışının
+  /// eşlemesi kullanılmaz: orada "hesap zaten var" gibi metinler var. Listede
+  /// olmayan her şey [neutralErrorMessage] olur.
   static String mapResetError(String rawMessage, {String? statusCode}) {
     final lower = rawMessage.toLowerCase();
 
@@ -111,32 +120,66 @@ class PasswordResetService {
         lower.contains('for security purposes, you can only request')) {
       return 'Kısa sürede çok fazla kod istendi. Lütfen bir süre bekleyip tekrar deneyiniz.';
     }
+    if (lower.contains('too many requests') ||
+        lower.contains('rate limit') ||
+        lower.contains('over_request_rate_limit') ||
+        statusCode == '429') {
+      return 'Çok fazla deneme yapıldı. Lütfen biraz bekleyip tekrar deneyiniz.';
+    }
     if (lower.contains('same_password') ||
         lower.contains('should be different from the old password')) {
       return 'Yeni şifre eski şifrenizden farklı olmalıdır.';
     }
     if (lower.contains('weak_password') ||
-        lower.contains('password should be at least')) {
-      return 'Şifre en az 6 karakter olmalıdır.';
+        lower.contains('password should be at least') ||
+        lower.contains('password should contain')) {
+      return weakPasswordMessage(rawMessage);
     }
     if (lower.contains('auth session missing') ||
         lower.contains('session_not_found')) {
       return 'Kurtarma oturumu bulunamadı veya süresi doldu. Lütfen yeni kod isteyiniz.';
+    }
+    if (lower.contains('unable to validate email address') ||
+        lower.contains('email_address_invalid') ||
+        (lower.contains('email address') && lower.contains('is invalid'))) {
+      // Biçim veya engellenmiş adres; hesabın varlığıyla ilgisi yok.
+      return 'Lütfen geçerli bir e-posta adresi giriniz.';
+    }
+    if (lower.contains('network') ||
+        lower.contains('socketexception') ||
+        lower.contains('failed host lookup') ||
+        lower.contains('connection refused') ||
+        lower.contains('timeout')) {
+      return 'Sunucuya bağlanılamadı. Lütfen internet bağlantınızı kontrol ediniz.';
     }
     if (lower.contains('supabase bağlantısı') ||
         lower.contains('kod doğrulanamadı') ||
         lower.contains('kurtarma oturumu')) {
       return rawMessage; // Zaten Türkçe, bu servisin kendi metni.
     }
+    return neutralErrorMessage;
+  }
 
-    final mapped = AuthService.mapAuthError(rawMessage, statusCode: statusCode);
-    // Kayıt olmayan e-postayı ele vermemek için "kullanıcı bulunamadı" gösterilmez.
-    if (mapped == 'Bu e-posta adresiyle kayıtlı bir kullanıcı bulunamadı.') {
-      return 'İşlem tamamlanamadı. Lütfen bilgilerinizi kontrol edip tekrar deneyiniz.';
+  /// Sunucunun bildirdiği şifre kuralını gösterir. İstemci en az 6 karakter
+  /// istiyor ama Supabase projesinin alt sınırı daha yüksek olabilir ya da
+  /// karakter çeşitliliği isteyebilir; sabit "en az 6" metni kullanıcıyı
+  /// zaten yaptığı şeye yönlendirirdi.
+  static String weakPasswordMessage(String rawMessage) {
+    final lower = rawMessage.toLowerCase();
+    final match = RegExp(r'at least (\d+) characters').firstMatch(lower);
+    final hasCharRule = lower.contains('should contain') ||
+        lower.contains('character of each') ||
+        lower.contains('characters of each');
+    final parts = <String>[
+      if (match != null) 'en az ${match.group(1)} karakter olmalıdır',
+      if (hasCharRule)
+        'küçük harf, büyük harf, rakam ve sembol gibi farklı karakter türleri '
+            'içermelidir',
+    ];
+    if (parts.isEmpty) {
+      return 'Şifre, sunucunun şifre kurallarını karşılamıyor. Daha uzun ve '
+          'farklı karakter türleri içeren bir şifre deneyiniz.';
     }
-    if (mapped.startsWith('Giriş yapılamadı: ')) {
-      return 'Şifre sıfırlanamadı: ${mapped.substring('Giriş yapılamadı: '.length)}';
-    }
-    return mapped;
+    return 'Şifre ${parts.join(' ve ')}.';
   }
 }

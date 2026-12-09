@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:ilac_yakinlik_takip/services/password_reset_service.dart';
@@ -14,6 +16,9 @@ class _FakeResetService extends PasswordResetService {
   final String failMessage;
   final calls = <String>[];
 
+  /// Doluysa kod doğrulama bu tamamlanana kadar bekler (yavaş ağ).
+  Completer<void>? verifyHold;
+
   void _maybeFail(String step) {
     if (failOn == step) throw AuthException(failMessage);
   }
@@ -27,6 +32,8 @@ class _FakeResetService extends PasswordResetService {
   @override
   Future<void> verifyCode({required String email, required String code}) async {
     calls.add('verify:$email:$code');
+    final hold = verifyHold;
+    if (hold != null) await hold.future;
     _maybeFail('verify');
   }
 
@@ -98,8 +105,32 @@ void main() {
       expect(msg, isNot(contains('kayıtlı bir kullanıcı bulunamadı')));
     });
 
-    test('bilinmeyen hata "Giriş yapılamadı" değil "Şifre sıfırlanamadı" der', () {
-      expect(PasswordResetService.mapResetError('weird'), 'Şifre sıfırlanamadı: weird');
+    test('bilinmeyen hata nötr metne düşer, ham mesaj gösterilmez', () {
+      expect(PasswordResetService.mapResetError('weird'),
+          PasswordResetService.neutralErrorMessage);
+    });
+
+    test('kayıt akışının metinleri sıfırlamada çıkmaz, hesabın varlığı sızmaz', () {
+      final registered = PasswordResetService.mapResetError('User already registered');
+      expect(registered, PasswordResetService.neutralErrorMessage);
+      expect(registered, isNot(contains('zaten var')));
+
+      final invalid = PasswordResetService.mapResetError(
+          'Email address "x@y.z" is invalid', statusCode: '400');
+      expect(invalid, 'Lütfen geçerli bir e-posta adresi giriniz.');
+      expect(invalid, isNot(contains('hesap oluşturulmadı')));
+    });
+
+    test('zayıf şifrede sunucunun bildirdiği kural gösterilir', () {
+      expect(
+        PasswordResetService.mapResetError('Password should be at least 8 characters.'),
+        'Şifre en az 8 karakter olmalıdır.',
+      );
+      final mixed = PasswordResetService.mapResetError(
+          'Password should contain at least one character of each: '
+          'abcdefghijklmnopqrstuvwxyz, ABCDEFGHIJKLMNOPQRSTUVWXYZ, 0123456789');
+      expect(mixed, contains('farklı karakter türleri'));
+      expect(mixed, isNot(contains('en az 6')));
     });
   });
 
@@ -239,6 +270,60 @@ void main() {
       await tester.pageBack();
       await tester.pumpAndSettle();
       expect(service.calls.last, 'cancel');
+    });
+
+    testWidgets('kod doğrulanırken sayfadan çıkılırsa açılan oturum kapatılır',
+        (tester) async {
+      await _largeScreen(tester);
+      final service = _FakeResetService();
+      await tester.pumpWidget(MaterialApp(
+        home: LoginPage(passwordResetService: service),
+      ));
+      await _tap(tester, find.byKey(const Key('login_forgot_password_button')));
+      await tester.enterText(find.byKey(const Key('reset_email_field')), 'a@b.com');
+      await _tap(tester, _submit);
+      await tester.enterText(find.byKey(const Key('reset_code_field')), '123456');
+
+      final hold = Completer<void>();
+      service.verifyHold = hold;
+      await tester.ensureVisible(_submit);
+      await tester.tap(_submit, warnIfMissed: false);
+      await tester.pump();
+
+      // Doğrulama sürerken geri dönülür; sayfa kapanır.
+      await tester.pageBack();
+      await tester.pumpAndSettle();
+      expect(service.calls, isNot(contains('cancel')));
+
+      // Doğrulama şimdi başarıyla sonuçlanır: açılan oturum kapatılmalı.
+      hold.complete();
+      await tester.pumpAndSettle();
+      expect(service.calls.last, 'cancel');
+    });
+
+    testWidgets('klavyeden iki kez gönderilen kod bir kez doğrulanır',
+        (tester) async {
+      await _largeScreen(tester);
+      final service = _FakeResetService();
+      await tester.pumpWidget(_page(service));
+      await tester.enterText(find.byKey(const Key('reset_email_field')), 'a@b.com');
+      await _tap(tester, _submit);
+      await tester.enterText(find.byKey(const Key('reset_code_field')), '123456');
+
+      final hold = Completer<void>();
+      service.verifyHold = hold;
+      final codeField = tester.widget<TextField>(find.descendant(
+        of: find.byKey(const Key('reset_code_field')),
+        matching: find.byType(TextField),
+      ));
+      codeField.onSubmitted!('123456');
+      codeField.onSubmitted!('123456');
+      await tester.pump();
+
+      hold.complete();
+      await tester.pumpAndSettle();
+      expect(service.calls.where((c) => c.startsWith('verify:')).length, 1);
+      expect(find.text('Adım 3 / 3'), findsOneWidget);
     });
 
     testWidgets('kod doğrulanmadan çıkılırsa oturum kapatma çağrılmaz',
