@@ -120,3 +120,26 @@ birleşirse onun dosyası yeniden adlandırılır (henüz ilac-dev'e uygulanmad�
 > Bu denetim, `20261206_008_device_tokens.sql` ile `20261206_007_alert_events.sql` aynı
 > `20261206` sürümünü taşıdığı için eklendi; 008, 007 ilac-dev'e kaydedildikten sonra
 > `20261207_008_device_tokens.sql` olarak yeniden adlandırıldı.
+
+## Edge Function testleri (`edge-function-tests`, Issue #73)
+
+`supabase/functions/<ad>/` altındaki Edge Function'lar TypeScript'tir ve Supabase'te Deno ile çalışır.
+Aynı workflow'daki ikinci iş, her fonksiyon klasöründe sırayla şunları çalıştırır:
+
+| Komut | Ne denetler? |
+|---|---|
+| `deno fmt --check` | Biçim (klasördeki `deno.json`: satır genişliği 100) |
+| `deno lint` | Deno'nun önerilen kuralları |
+| `deno check index.ts` | Tür denetimi |
+| `deno test --permit-no-files` | Birim testleri (`*_test.ts`) |
+
+Testler sahte `fetch` kullanır: **Google'a, Firebase'e ya da Supabase'e bağlanılmaz, hiçbir anahtar kullanılmaz.**
+Testlerde imzalama için gereken RSA anahtarı her çalıştırmada bellekte yeniden üretilir ve hiçbir yere yazılmaz.
+Yeşil iş, fonksiyonun canlı ortamda çalıştığını kanıtlamaz; canlı doğrulama `docs/37`'deki adımlarla yapılır.
+
+Yerelde (Deno 2 kuruluysa):
+
+```bash
+cd supabase/functions/send-alert-push
+deno fmt --check && deno lint && deno check index.ts && deno test
+```
