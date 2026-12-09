@@ -155,6 +155,16 @@ class _HomeShellState extends State<HomeShell> {
     NotificationService.instance.selectedDoseId
         .addListener(_onNotificationTap);
 
+    NotificationService.instance.selectedAlertId
+        .addListener(_onAlertNotificationTap);
+
+    // Uygulama bildirime dokunularak açıldıysa kimlik köprü tarafından
+    // zaten yazılmıştır; dinleyici bu durumda tetiklenmez.
+    if (NotificationService.instance.selectedAlertId.value != null) {
+      WidgetsBinding.instance
+          .addPostFrameCallback((_) => _onAlertNotificationTap());
+    }
+
     if (NotificationService.instance.selectedDoseId.value != null) {
       selectedIndex = 0;
     }
@@ -168,6 +178,40 @@ class _HomeShellState extends State<HomeShell> {
     final sonuc = await _deviceRegistration.registerCurrentDevice();
     if (sonuc == null || !mounted) return;
     _showDeviceTokenResult(sonuc);
+
+    if (sonuc.basarili) await _bildirimIzniniDogrula();
+  }
+
+  /// Cihaz kaydı yapıldıysa bildirim iznini bir kez ister ve reddedilmişse
+  /// bunun sonucunu açıkça söyler (Issue #74 kabul kriteri).
+  ///
+  /// İzin yalnızca burada istenir. Android sistem diyaloğunu kullanıcıya bir
+  /// kez gösterdiği için, hatırlatma kurulumundaki istekle art arda iki
+  /// diyalog çıkmaz. İzin kapalıyken sunucu bildirimi yine gönderir, FCM
+  /// yine kabul eder — ama telefon hiçbir şey göstermez; bunu sessizce
+  /// geçmek kullanıcıya uyarıların geleceğini düşündürürdü.
+  Future<void> _bildirimIzniniDogrula() async {
+    bool? izin;
+    try {
+      izin = await NotificationService.instance.bildirimIzniIste();
+    } catch (e) {
+      debugPrint('Bildirim izni sorulamadı: $e');
+      return;
+    }
+
+    if (izin != false || !mounted) return;
+
+    ScaffoldMessenger.of(context).showSnackBar(
+      const SnackBar(
+        key: Key('bildirim_izni_reddedildi'),
+        duration: Duration(seconds: 8),
+        content: Text(
+          'Bildirim izni kapalı. Takip ettiğiniz kişiyle ilgili uyarılar '
+          'telefonunuzda görünmez; uygulamayı açıp Uyarı Geçmişi\'nden '
+          'bakmanız gerekir. İzni telefon ayarlarından açabilirsiniz.',
+        ),
+      ),
+    );
   }
 
   /// Cihaz kaydı başarısızsa nedenini söyler.
@@ -194,10 +238,31 @@ class _HomeShellState extends State<HomeShell> {
     });
   }
 
+  /// Yakın uyarısı bildirimine dokunulduğunda uyarı ekranını açar.
+  ///
+  /// Bildirimdeki `alert_id` yalnızca yön gösterir: ekran listeyi sunucudan
+  /// yeniden okur, yani yetkisi olmayan bir uyarı bildirimle açılamaz.
+  void _onAlertNotificationTap() {
+    final alertId = NotificationService.instance.selectedAlertId.value;
+    if (!mounted || alertId == null) return;
+
+    // Kimlik tüketildi; aynı dokunuş ekranı ikinci kez açmasın.
+    NotificationService.instance.selectedAlertId.value = null;
+
+    setState(() => selectedIndex = 1);
+
+    Navigator.of(context).push(
+      MaterialPageRoute(builder: (_) => const AlertHistoryPage()),
+    );
+  }
+
   @override
   void dispose() {
     NotificationService.instance.selectedDoseId
         .removeListener(_onNotificationTap);
+
+    NotificationService.instance.selectedAlertId
+        .removeListener(_onAlertNotificationTap);
 
     _deviceRegistration.dispose();
 

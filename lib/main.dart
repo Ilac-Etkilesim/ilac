@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 import 'ui/medication_app.dart';
+import 'services/alert_push_bridge.dart';
 import 'services/firebase_push_token_provider.dart';
 import 'services/notification_service.dart';
 Future<void> main() async {
@@ -39,5 +40,15 @@ Future<void> main() async {
   } catch (e) {
     debugPrint('Bildirim servisi başlatılamadı: $e');
   }
+
+  // Yakın uyarılarının FCM köprüsü (Issue #74). Arayüzden önce kurulur:
+  // uygulama bildirime dokunularak kapalıdan açıldıysa o mesaj burada
+  // okunur ve ilk ekran onu görebilsin diye beklenir.
+  try {
+    await AlertPushBridge().start();
+  } catch (e) {
+    debugPrint('Bildirim köprüsü kurulamadı: $e');
+  }
+
   runApp(const MedicationApp());
 }

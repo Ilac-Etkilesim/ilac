@@ -4,6 +4,7 @@ import 'package:timezone/data/latest.dart' as tzdata;
 import 'dart:convert';
 import 'package:flutter/widgets.dart';
 
+import '../models/push_alert.dart';
 import 'dose_storage.dart';
 import 'reminder_planner.dart';
 import 'reminder_storage.dart';
@@ -42,9 +43,43 @@ class NotificationService {
   static final NotificationService instance = NotificationService._();
   final ValueNotifier<int?> selectedDoseId = ValueNotifier<int?>(null);
 
+  /// Dokunulan yakın uyarısının kimliği (Issue #74).
+  ///
+  /// Arayüz bunu dinleyip uyarı ekranını açar. Bildirimdeki veri yalnızca
+  /// yön gösterir; uyarının içeriği ekranda RLS ile yeniden okunur.
+  final ValueNotifier<String?> selectedAlertId = ValueNotifier<String?>(null);
+
   static const _dailyReminderOffset = 1000;
   static const _snoozeOffset = 10000;
   static const _serverIdStart = 0x20000000;
+
+  /// Yakın uyarısı bildirimlerinin kimlik aralığı.
+  ///
+  /// Hatırlatma kimlikleri `_serverIdStart` (+ erteleme için bir o kadarı)
+  /// ile 0x40000000'a kadar uzanır; bu aralık onların üstünde başlar, yani
+  /// bir uyarı bildirimi hiçbir hatırlatmanın yerine geçmez.
+  static const _pushAlertIdStart = 0x50000000;
+
+  /// Sunucunun gönderdiği bildirim kanalı (docs/37). Kanal uygulamada
+  /// oluşturulmazsa Android bildirimi varsayılan kanala düşürür.
+  static const yakinUyariKanaliId = 'yakin_uyarilari';
+  static const _yakinUyariKanaliAdi = 'Yakın uyarıları';
+  static const _yakinUyariKanaliAciklamasi =
+      'Takip ettiğiniz kişiyle ilgili etkileşim ve doz onayı uyarıları';
+
+  /// `alert_id` için her çalıştırmada aynı kalan bildirim kimliği.
+  ///
+  /// Android bildirimi `tag` + kimlik çiftiyle tanır. Dart'ın `hashCode`'u
+  /// çalıştırmalar arasında aynı kalmayı garanti etmediği için kimlik
+  /// burada sabit bir karma (FNV-1a) ile üretilir: aynı uyarı ikinci kez
+  /// ulaşırsa bildirim alt alta iki kez değil, yerine geçerek görünür.
+  static int alertNotificationId(String alertId) {
+    var hash = 0x811c9dc5;
+    for (final kod in alertId.codeUnits) {
+      hash = (hash ^ kod) * 0x01000193 & 0xFFFFFFFF;
+    }
+    return _pushAlertIdStart + (hash & 0x0FFFFFFF);
+  }
 
   static int dailyReminderId(int doseId) {
     if (doseId >= _serverIdStart) {
@@ -81,6 +116,7 @@ class NotificationService {
   final FlutterLocalNotificationsPlugin _plugin =
       FlutterLocalNotificationsPlugin();
   bool _initialized = false;
+  bool _yakinUyariKanaliHazir = false;
   Future<void> _reminderQueue = Future<void>.value();
   final Set<String> _blockedReminderUsers = <String>{};
   @visibleForTesting
@@ -89,6 +125,8 @@ class NotificationService {
     _reminderQueue = Future<void>.value();
     _blockedReminderUsers.clear();
     selectedDoseId.value = null;
+    selectedAlertId.value = null;
+    _yakinUyariKanaliHazir = false;
   }
 
   void blockUserReminders(String userId) {
@@ -123,6 +161,14 @@ class NotificationService {
       final data = jsonDecode(payload);
 
       if (data is! Map<String, dynamic>) return;
+
+      // Ön planda gösterilen yakın uyarısı bildirimi: doz kimliği taşımaz.
+      final uyari = PushAlert.fromData(data);
+
+      if (uyari != null) {
+        selectedAlertId.value = uyari.alertId;
+        return;
+      }
 
       final id = data['id'];
 
@@ -164,6 +210,113 @@ class NotificationService {
         _handleNotificationTap(response);
       }
     }
+  }
+
+  /// Yakın uyarısı kanalını oluşturur (bir kez yeter).
+  ///
+  /// Sunucu bildirimi `channel_id: yakin_uyarilari` ile gönderir (docs/37).
+  /// Kanal yoksa Android bildirimi varsayılan kanala düşürür; kullanıcı da
+  /// bu uyarıları ayarlarda ayrı olarak yönetemez.
+  Future<void> ensureYakinUyariKanali() async {
+    if (_yakinUyariKanaliHazir) return;
+    await _prepare();
+
+    final android = _plugin
+        .resolvePlatformSpecificImplementation<
+          AndroidFlutterLocalNotificationsPlugin
+        >();
+
+    if (android == null) {
+      // Android dışı platform: kanal kavramı yok, tekrar denemeye gerek yok.
+      _yakinUyariKanaliHazir = true;
+      return;
+    }
+
+    try {
+      await android.createNotificationChannel(
+        const AndroidNotificationChannel(
+          yakinUyariKanaliId,
+          _yakinUyariKanaliAdi,
+          description: _yakinUyariKanaliAciklamasi,
+          importance: Importance.high,
+        ),
+      );
+      _yakinUyariKanaliHazir = true;
+    } catch (e) {
+      // Kanal kurulamazsa bildirim yine gelir, yalnızca varsayılan kanala
+      // düşer. Bir sonraki denemede yeniden kurulsun diye işaretlenmez.
+      debugPrint('Yakın uyarı kanalı oluşturulamadı: $e');
+    }
+  }
+
+  /// Bildirim izni şu an açık mı? Android dışı platformda null.
+  Future<bool?> bildirimIzniAcikMi() async {
+    await _prepare();
+
+    final android = _plugin
+        .resolvePlatformSpecificImplementation<
+          AndroidFlutterLocalNotificationsPlugin
+        >();
+
+    if (android == null) return null;
+
+    return android.areNotificationsEnabled();
+  }
+
+  /// Bildirim iznini ister; zaten verilmişse sistem diyalog göstermez.
+  ///
+  /// Android bu diyaloğu kullanıcıya ömründe bir kez gösterir, bu yüzden
+  /// hatırlatma kurulumundaki istekle art arda iki diyalog çıkmaz.
+  /// Dönen değer: izin açık mı. Android dışı platformda null.
+  Future<bool?> bildirimIzniIste() async {
+    await _prepare();
+
+    final android = _plugin
+        .resolvePlatformSpecificImplementation<
+          AndroidFlutterLocalNotificationsPlugin
+        >();
+
+    if (android == null) return null;
+
+    if (await android.areNotificationsEnabled() ?? false) return true;
+
+    return await android.requestNotificationsPermission() ?? false;
+  }
+
+  /// Uygulama ön plandayken gelen yakın uyarısını gösterir.
+  ///
+  /// Yalnızca ön plan içindir: arka planda ve kapalı uygulamada bildirimi
+  /// Android, sunucunun `notification` alanıyla kendisi gösterir. Burada da
+  /// gösterilseydi kullanıcı aynı uyarıyı iki kez görürdü (docs/37).
+  ///
+  /// Bildirim metni ilaç adı içermez; ayrıntı uygulamada RLS ile okunur.
+  /// `tag` olarak `alert_id` verilir: aynı uyarı ikinci kez ulaşırsa
+  /// bildirim yerine geçer, alt alta iki bildirim çıkmaz.
+  Future<void> showYakinUyarisi(PushAlert uyari) async {
+    await ensureYakinUyariKanali();
+
+    await _plugin.show(
+      id: alertNotificationId(uyari.alertId),
+      title: uyari.title,
+      body: uyari.body,
+      notificationDetails: NotificationDetails(
+        android: AndroidNotificationDetails(
+          yakinUyariKanaliId,
+          _yakinUyariKanaliAdi,
+          channelDescription: _yakinUyariKanaliAciklamasi,
+          importance: Importance.high,
+          priority: Priority.high,
+          tag: uyari.alertId,
+          visibility: NotificationVisibility.private,
+        ),
+        iOS: const DarwinNotificationDetails(),
+      ),
+      payload: jsonEncode({
+        'tur': 'yakin_uyarisi',
+        'alert_id': uyari.alertId,
+        'patient_id': uyari.patientId,
+      }),
+    );
   }
 
   Future<bool> showTestNotification() async {
