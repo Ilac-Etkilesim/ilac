@@ -325,18 +325,18 @@ delete from vault.secrets where name in ('push_fonksiyon_url', 'push_cron_secret
 
 ### Sonuç tablosu
 
-**Uygulama durumu:** Kısmen: yalnızca §2 uygulandı (10 Aralık 2026). §1 ve §3–§8 bekliyor (Firebase tarafı: Ali).
-**Onay veren / tarih:** Metehan / 10 Aralık 2026 (yalnızca §2)
-**Uygulayan:** Metehan (§2, SQL Editor)
+**Uygulama durumu:** Kısmen: §1–§5 uygulandı (10 Aralık 2026). §6 (iki telefonla deneme, #77) ve §7–§8 (zamanlayıcı) ekip onayıyla yapılacak.
+**Onay veren / tarih:** Metehan / 10 Aralık 2026 (§2); ekip / 10 Aralık 2026 (§1, §3–§5)
+**Uygulayan:** Metehan (§2, SQL Editor); Ali (§1 Firebase Console, §3 Dashboard, §4 Supabase CLI 3.5.0, §5 PowerShell)
 
 | Adım | Beklenen | Sonuç | Not |
 |---|---|---|---|
-| §1 FCM API (V1) açık, anahtar üretildi | Evet | | |
+| §1 FCM API (V1) açık, anahtar üretildi | Evet | Geçti | V1 etkin. Anahtar Service accounts sayfasından üretildi; secret'a yazıldıktan sonra bilgisayardan silindi. |
 | §2 014 çalıştırıldı, takip tablosu | Hatasız; `('20261213', '014_alert_push_deliveries')` | Geçti | Öncesinde 007 ve 008 kayıtlıydı, `alert_deliveries` tablosu yoktu. `Success. No rows returned`; satır eklendi. Tabloda 0 satır. |
 | §2 `alert_push_deliveries.sql` | Sonda GEÇTİ | Geçti | `GÖNDERİM KAYDI SENARYOLARI GEÇTİ`; rollback. |
-| §3 Secret'lar | `FCM_SERVICE_ACCOUNT`, `PUSH_CRON_SECRET` tanımlı | | Değerler yazılmaz |
-| §4 Yayım | `--no-verify-jwt` ile yayımlandı | | |
-| §5 Elle tur (bekleyen yok) | `ayrilan: 0`, hata yok | | |
+| §3 Secret'lar | `FCM_SERVICE_ACCOUNT`, `PUSH_CRON_SECRET` tanımlı | Geçti | Değerler yazılmaz. Dashboard'dan secret eklemek için Supabase'de Owner ya da Administrator rolü gerekir; Developer rolü ekleyemez. |
+| §4 Yayım | `--no-verify-jwt` ile yayımlandı | Geçti | Docker kapalıyken CLI dosyaları doğrudan yükledi (`deno.json`, `index.ts`, `gonderim.ts`). CLI 3.5.0 `--project-ref` için "v4'te kaldırılacak, `--remote=<ref>` kullanın" uyarısı veriyor; yayımı etkilemedi. |
+| §5 Elle tur (bekleyen yok) | `ayrilan: 0`, hata yok | Geçti | Tüm sayılar 0, `durduruldu` ve `sure_doldu` false. Başlıktaki değer yanlışken 401 döndü. Doğru değerle `Authorization` başlığı olmadan yanıt geldi; JWT doğrulaması kapalı (§4'teki "Doğrulanacak" maddesi). |
 | §6 FCM kabul | `sent`, `fcm_kabul = true` | | |
 | §6 Telefonda: uygulama kapalı | Bildirim göründü | | Ekran görüntüsü |
 | §6 Telefonda: arka planda | Bildirim göründü | | Ekran görüntüsü |
