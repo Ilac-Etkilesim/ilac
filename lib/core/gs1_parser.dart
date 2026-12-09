@@ -16,20 +16,24 @@ class Gs1ScanResult {
   }
 }
 
-/// GS1 karekodundan GTIN-14 ayrıştırılır.
+/// GS1 karekodundan GTIN-14 ayrıştırılır (AI 01).
 /// Bu işlem ilaç kimliğini veya tıbbi güvenliği doğrulamaz.
 String? extractGtin(String? raw) {
   if (raw == null || raw.isEmpty) return null;
 
+  // GS1 sembol tanımlayıcısını kaldır.
   var value = raw.startsWith(']d2') ? raw.substring(3) : raw;
 
+  // Gerçek cihazdan gelen baştaki FNC1/GS karakterlerini temizle.
+  // Veri içerisindeki GS ayırıcılarını koru.
   while (value.startsWith('\u001D')) {
     value = value.substring(1);
   }
 
   if (value.isEmpty) return null;
 
-  // 14 haneden sonra fazladan rakam varsa sessizce yanlış bir GTIN üretmeyelim.
+  // 14 haneden sonra fazladan rakam varsa
+  // sessizce yanlış bir GTIN üretmeyelim.
   final labelled = RegExp(r'\(01\)(\d{14})(?!\d)').firstMatch(value);
 
   if (labelled != null) {
@@ -71,8 +75,11 @@ Gs1ScanResult? parseGs1DataMatrix(String? raw) {
   final gtin = extractGtin(raw);
   if (gtin == null || raw == null) return null;
 
+  // GS1 sembol tanımlayıcısını kaldır.
   var value = raw.startsWith(']d2') ? raw.substring(3) : raw;
 
+  // Baştaki FNC1/GS karakterlerini temizle; veri içindeki GS ayırıcıları
+  // değişken uzunluklu alanları (AI 10, 21) bitirdiği için korunur.
   while (value.startsWith('\u001D')) {
     value = value.substring(1);
   }
@@ -150,8 +157,12 @@ Gs1ScanResult? parseGs1DataMatrix(String? raw) {
   );
 }
 
-/// Elle girilen GTIN'i normalize eder.
-/// Elle giriş doğrulanmış ilaç anlamına gelmez.
+/// Elle girilen GTIN'i normalize eder (Issue #7, Öncelik B).
+///
+/// Boşluk ve tireleri temizler; tam 14 rakam değilse veya kontrol basamağı
+/// tutmuyorsa `null` döner. Geçerliyse `'(01)' + gtin` döner ki [extractGtin]
+/// onu kamera çıktısıyla aynı yoldan okusun. Elle giriş "doğrulanmış ilaç"
+/// anlamına gelmez; yalnızca katalog eşleştirme denemesi içindir.
 String? normalizeManualGtin(String input) {
   final cleaned = input.replaceAll(RegExp(r'[\s\-]'), '');
 
@@ -161,7 +172,8 @@ String? normalizeManualGtin(String input) {
   return '(01)$cleaned';
 }
 
-/// GTIN-14 kontrol rakamı denetimi.
+/// GTIN-14 kontrol rakamı denetimi (GS1).
+/// Ürün kataloğunda kayıt olduğunu kanıtlamaz.
 bool isValidGtin14(String value) {
   if (!RegExp(r'^\d{14}$').hasMatch(value)) return false;
 
