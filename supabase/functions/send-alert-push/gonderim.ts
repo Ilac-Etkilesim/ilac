@@ -17,6 +17,9 @@ export const FCM_KAPSAMI = "https://www.googleapis.com/auth/firebase.messaging";
 export const FCM_KOKU = "https://fcm.googleapis.com";
 export const ANDROID_KANALI = "yakin_uyarilari";
 export const VARSAYILAN_LIMIT = 50;
+/** Supabase ücretsiz planda Edge Function 150 saniyede kesilir. Bu süreden sonra yeni
+ *  gönderim başlatılmaz: son istek (≤ 10 sn) ve sonucun yazılması (≤ 10 sn) sığar. */
+export const SURE_SINIRI_MS = 100_000;
 const ISTEK_SURESI_MS = 10_000;
 
 export type FetchFn = typeof fetch;
@@ -309,6 +312,7 @@ export interface TurOzeti {
   gecersiz_token: number;
   sonucu_yazilamayan: number;
   durduruldu: boolean;
+  sure_doldu: boolean;
 }
 
 export interface TurGirdisi {
@@ -319,10 +323,17 @@ export interface TurGirdisi {
   fcmKoku?: string;
   /** Tur içinde yeniden kullanılmak üzere hazır bilet (yoksa alınır). */
   bilet?: string;
+  /** Bu süreden sonra yeni gönderim başlatılmaz (varsayılan SURE_SINIRI_MS). */
+  sureSiniriMs?: number;
+  /** Testlerde zamanı vermek için; varsayılan Date.now. */
+  saat?: () => number;
 }
 
 export async function turuCalistir(girdi: TurGirdisi): Promise<TurOzeti> {
   const { supabase, hesap, fetchFn } = girdi;
+  const saat = girdi.saat ?? Date.now;
+  const baslangic = saat();
+  const sureSiniri = girdi.sureSiniriMs ?? SURE_SINIRI_MS;
   const ozet: TurOzeti = {
     ayrilan: 0,
     gonderilen: 0,
@@ -330,6 +341,7 @@ export async function turuCalistir(girdi: TurGirdisi): Promise<TurOzeti> {
     gecersiz_token: 0,
     sonucu_yazilamayan: 0,
     durduruldu: false,
+    sure_doldu: false,
   };
 
   // 1) Önce bilet: alınamazsa satır ayırmadan çık (hata yukarı fırlar).
@@ -347,8 +359,20 @@ export async function turuCalistir(girdi: TurGirdisi): Promise<TurOzeti> {
 
   // 3) Gönder, 4) sonucu yaz
   for (const satir of satirlar) {
+    // Süre dolduysa kalan satırlar gönderilmez; 'failed' yazılır ve deneme hakkı
+    // varsa bir sonraki turda (1 dakika sonra) yeniden denenir. Tur platform
+    // tarafından yarıda kesilseydi satırlar 'sending'de kalır, 5 dakika beklerdi.
+    if (!ozet.durduruldu && !ozet.sure_doldu && saat() - baslangic > sureSiniri) {
+      ozet.sure_doldu = true;
+    }
     let sonuc: Sonuc;
-    if (ozet.durduruldu) {
+    if (ozet.sure_doldu && !ozet.durduruldu) {
+      sonuc = {
+        durum: "failed",
+        hata: "sure_doldu: tur süresi doldu, gönderilmedi",
+        durdur: false,
+      };
+    } else if (ozet.durduruldu) {
       sonuc = {
         durum: "failed",
         hata: "tur_durduruldu: kimlik/izin hatası",

@@ -282,6 +282,20 @@ begin
    where c.delivery_id = v_id;
   assert v_deneme = 2, format('7c: yarıda kalan satır ikinci denemeyle alınmalı; gelen %s', v_deneme);
   perform public.finish_alert_push(v_id, 'sent', 'projects/test/messages/0:2', null);
+
+  -- 7d) Hakkı bitmiş (3. deneme) satır yarıda kalırsa 'sending'de asılı kalmaz:
+  --     'failed' + yarida_kaldi olur ve yeniden alınmaz (Ali'nin PR #127 notu 2)
+  select id into v_id from public.alert_deliveries
+   where alert_id = '00000000-0000-4000-8000-0000000730a1'
+     and token_hash = encode(sha256(convert_to('TEST-073-c1-telefon-b', 'UTF8')), 'hex');
+  update public.alert_deliveries
+     set status = 'sending', updated_at = now() - interval '10 minutes'
+   where id = v_id;
+  assert not exists (select 1 from public.claim_alert_pushes() c where c.delivery_id = v_id),
+    '7d: hakkı bitmiş satır yeniden alınmamalı';
+  assert (select status = 'failed' and attempts = 3 and last_error like 'yarida_kaldi:%'
+          from public.alert_deliveries where id = v_id),
+    '7d: yarıda kalan, hakkı bitmiş satır failed/yarida_kaldi olmalı';
 end $$;
 
 -- ---------------------------------------------------------------------------
@@ -311,6 +325,19 @@ set local role service_role;
 do $$ begin
   assert (select count(*) from public.claim_alert_pushes()) = 0,
     '8b: bağlantı iptal edildikten sonra yeniden deneme yapılmamalı';
+
+  -- 8c) Bağlantı iptal edilmişken yarıda kalan satır da 'sending'de asılı kalmaz
+  update public.alert_deliveries
+     set status = 'sending', updated_at = now() - interval '10 minutes'
+   where alert_id = '00000000-0000-4000-8000-0000000730a7'
+     and token_hash = encode(sha256(convert_to('TEST-073-c1-telefon-a', 'UTF8')), 'hex');
+  assert (select count(*) from public.claim_alert_pushes()) = 0,
+    '8c: iptal edilmiş bağlantı için yeniden deneme yapılmamalı';
+  assert (select status = 'failed' and attempts = 1 and last_error like 'yarida_kaldi:%'
+          from public.alert_deliveries
+          where alert_id = '00000000-0000-4000-8000-0000000730a7'
+            and token_hash = encode(sha256(convert_to('TEST-073-c1-telefon-a', 'UTF8')), 'hex')),
+    '8c: yarıda kalan satır failed/yarida_kaldi olmalı, deneme sayısı değişmemeli';
 end $$;
 
 -- ---------------------------------------------------------------------------

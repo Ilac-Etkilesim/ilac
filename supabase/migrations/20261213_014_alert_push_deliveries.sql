@@ -33,7 +33,8 @@
 -- * Eş zamanlı iki çalıştırma aynı satırı iki kez alamaz: yeni satırlar
 --   "on conflict do nothing" ile, yeniden denemeler "for update skip locked" ile ayrılır.
 -- * En fazla 3 deneme. 'sending' durumunda 5 dakikadan uzun kalan satır (fonksiyon
---   yarıda kaldı) başarısız sayılır ve deneme hakkı varsa yeniden alınır.
+--   yarıda kaldı) 'failed' yapılır ('yarida_kaldi') ve deneme hakkı varsa yeniden
+--   alınır; hakkı yoksa 'failed' kalır, 'sending'de asılı kalmaz.
 -- * "FCM kabul etti" ile "telefonda göründü" aynı şey değildir. Bu tablo yalnızca
 --   FCM'in yanıtını tutar (sent + fcm_message_id ya da hata). Telefonda görünme
 --   ayrıca, elle doğrulanır (docs/37 §6).
@@ -120,7 +121,19 @@ begin
 
   v_kalan := p_limit;
 
-  -- a) Yeniden denemeler: başarısız ya da yarıda kalmış, hakkı bitmemiş, uyarı hâlâ
+  -- 0) Yarıda kalanlar: 'sending'de 5 dakikadan uzun duran satırın sonucu artık
+  --    gelmeyecek (Edge Function 100 saniyeden sonra yeni gönderim başlatmaz, tur
+  --    en geç 2 dakika içinde biter). Önce 'failed' yapılır;
+  --    hakkı ve izni varsa (a) yeniden dener, yoksa izlemede "gönderiliyor" diye
+  --    asılı kalmaz (deneme hakkı bitmiş, bağlantı iptal edilmiş, token silinmiş…).
+  update public.alert_deliveries d
+     set status = 'failed',
+         last_error = 'yarida_kaldi: sonuç 5 dakika içinde yazılmadı',
+         updated_at = p_now
+   where d.status = 'sending'
+     and d.updated_at < p_now - interval '5 minutes';
+
+  -- a) Yeniden denemeler: başarısız (yarıda kalanlar dahil), hakkı bitmemiş, uyarı hâlâ
   --    pencerede, yakın hâlâ aktif ve token hâlâ o yakının. Cihaz özetle eşlenir:
   --    yakın arada çıkış yapıp aynı telefonda yeniden girdiyse (yeni satır, yeni id)
   --    yeniden deneme yeni satırla sürer.
@@ -135,8 +148,7 @@ begin
       join public.device_tokens dt  on dt.user_id = a.caregiver_id
                                     and encode(sha256(convert_to(dt.token, 'UTF8')), 'hex') = d.token_hash
      where d.attempts < 3
-       and (d.status = 'failed'
-            or (d.status = 'sending' and d.updated_at < p_now - interval '5 minutes'))
+       and d.status = 'failed'
        and a.created_at >= p_now - p_max_age
        and a.created_at <= p_now
      order by a.created_at

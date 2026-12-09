@@ -389,6 +389,7 @@ Deno.test("tur: gönderilen, ölü token ve geçici hata ayrı ayrı yazılır",
     gecersiz_token: 1,
     sonucu_yazilamayan: 0,
     durduruldu: false,
+    sure_doldu: false,
   }, "özet");
 
   // Sıra: bilet → ayır → (gönder → yaz) × 3
@@ -555,6 +556,38 @@ Deno.test("tur: ağ hatası failed olur; sonuç yazılamazsa sayılır, tur sür
     [ozet2.gonderilen, ozet2.sonucu_yazilamayan],
     [2, 2],
     "iki gönderim, iki yazılamayan",
+  );
+});
+
+Deno.test("tur: süre sınırı dolunca kalan satırlar gönderilmez, failed yazılır", async () => {
+  const { hesap } = await sahteHesap();
+  const { fetchFn, kayitlar } = sahteSunucu(
+    [satir(1), satir(2), satir(3)],
+    [[200, { name: "m1" }]],
+  );
+  // Başlangıç 0; 1. satırdan önce 50 sn, 2. satırdan önce 101 sn geçmiş gibi
+  const zamanlar = [0, 50_000, 101_000, 102_000];
+  const ozet = await turuCalistir({
+    supabase: { url: "https://proje.test.invalid", sunucuAnahtari: "sb_secret_TEST" },
+    hesap,
+    fetchFn,
+    fcmKoku: "https://fcm.test.invalid",
+    sureSiniriMs: 100_000,
+    saat: () => zamanlar.shift() ?? 999_000,
+  });
+  esit([ozet.sure_doldu, ozet.gonderilen, ozet.hatali], [true, 1, 2], "1 gönderildi, 2 kaldı");
+  esit(kayitlar.filter((k) => k.url.includes("messages:send")).length, 1, "FCM'e tek istek");
+  esit(
+    kayitlar.filter((k) => k.url.endsWith("finish_alert_push")).map((k) => {
+      const g = k.govde as Record<string, string>;
+      return [g.p_delivery_id, g.p_status, g.p_error];
+    }),
+    [
+      ["d1", "sent", null],
+      ["d2", "failed", "sure_doldu: tur süresi doldu, gönderilmedi"],
+      ["d3", "failed", "sure_doldu: tur süresi doldu, gönderilmedi"],
+    ],
+    "kalanlar failed yazılmalı",
   );
 });
 

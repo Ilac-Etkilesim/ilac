@@ -49,7 +49,8 @@ alerts satırı ──► zamanlayıcı (dakikada bir) ──► send-alert-push
 | Tekillik | "Uyarı + cihaz" başına bir gönderim: `unique (alert_id, token_hash)`. Cihaz, token'ın sha256 özetiyle tanınır: yakın çıkış yapıp aynı telefonda yeniden girerse (`device_tokens` satırı silinip yeniden açılır) aynı uyarı ikinci kez gitmez. Token'ın kendisi bu tabloda saklanmaz. |
 | Eş zamanlı çalışma | İki tur üst üste binerse aynı satırı ikisi birden alamaz (yeni satırlar `on conflict do nothing`, yeniden denemeler `for update skip locked`). Yerelde iki oturumla denendi. |
 | Zaman penceresi | Yalnızca son 60 dakikanın uyarıları gönderilir. Zamanlayıcı ilk açıldığında geçmişteki uyarılar telefonlara yağmaz. |
-| Yeniden deneme | Geçici hatada (`failed`) en fazla 3 deneme. `sending`'de 5 dakikadan uzun kalan satır (fonksiyon yarıda kaldı) yeniden alınır. |
+| Yeniden deneme | Geçici hatada (`failed`) en fazla 3 deneme. `sending`'de 5 dakikadan uzun kalan satır (fonksiyon yarıda kaldı) önce `failed` + `yarida_kaldi` yapılır; hakkı ve izni varsa yeniden denenir, yoksa `failed` kalır. İzlemede "gönderiliyor" diye asılı satır kalmaz. |
+| Süre sınırı | Supabase ücretsiz planda Edge Function 150 saniyede kesilir. Tur başladıktan 100 saniye sonra yeni gönderim başlatılmaz; kalan satırlar `failed` + `sure_doldu` yazılır ve bir sonraki turda yeniden denenir (özette `sure_doldu: true`). |
 | Ölü token | FCM `UNREGISTERED` ya da `SENDER_ID_MISMATCH` derse token `device_tokens`'tan silinir, kayıt `invalid_token` olur. `INVALID_ARGUMENT`'te token **silinmez**: bu hata bizim mesaj biçimimizden de gelebilir; silseydik bir yazım hatası bütün token'ları silerdi. |
 | Kimlik hatası | FCM 401 ya da (eşleşme dışı) 403 verirse tur durur, kalan mesajlar gönderilmez ve `failed` yazılır. Google bileti alınamazsa hiçbir satır ayrılmaz (deneme hakkı harcanmaz). |
 | Kim çağırabilir | Tablo ve iki fonksiyon yalnızca `service_role`'e açık; `anon` ve `authenticated` hiçbirine erişemez (test 1, 2). |
@@ -184,7 +185,7 @@ Bayrak unutulursa platform çağrıyı fonksiyona ulaşmadan reddeder (401); hi�
 ### 5. Elle tek tur (zamanlayıcıdan önce)
 
 Bekleyen uyarı yokken çağrılırsa hiçbir şey gönderilmez ve şu döner:
-`{"ayrilan":0,"gonderilen":0,"hatali":0,"gecersiz_token":0,"sonucu_yazilamayan":0,"durduruldu":false}`.
+`{"ayrilan":0,"gonderilen":0,"hatali":0,"gecersiz_token":0,"sonucu_yazilamayan":0,"durduruldu":false,"sure_doldu":false}`.
 
 ```powershell
 Invoke-RestMethod -Method Post `
@@ -233,6 +234,19 @@ olmalı, bildirim izni verilmiş olmalı ve `device_tokens`'ta satırı görünm
 5. Ekran görüntülerini `docs/ekran_goruntuleri/` altına koy ve Sonuç tablosuna işle.
 
 ### 7. Zamanlayıcıyı aç (ekip onayıyla; açıldığı an gerçek bildirimler gider)
+
+İlk açılış yalnızca test hesaplarının bağlı olduğu bir anda yapılır. Açmadan hemen önce, son 60 dakikada
+test hesabı dışında bir yakına yazılmış uyarı olmadığını kontrol et (ilk turda bunlar da gönderilir):
+
+```sql
+select count(*) as test_disi_bekleyen
+  from public.alerts a
+  join auth.users u on u.id = a.caregiver_id
+ where a.created_at >= now() - interval '60 minutes'
+   and u.email not like 'test-%@example.invalid';
+```
+
+Sonuç `0` değilse açma; ekiple konuş.
 
 1. Dashboard → Database → Extensions → **`pg_net`** → Enable. `pg_cron` 009 için zaten açık (docs/31).
 2. SQL Editor'de adresi ve sırrı **Vault**'a yaz. Değerler bu dosyaya ya da Git'e yazılmaz:
@@ -292,6 +306,8 @@ Fonksiyon günlüğü: Dashboard → Edge Functions → `send-alert-push` → Lo
 | `invalid_token` / `SENDER_ID_MISMATCH` | Uygulama başka bir Firebase projesinin `google-services.json`'uyla derlenmiş | Uygulamayı doğru dosyayla yeniden derle; token yeniden kaydolur. |
 | `sent` ama telefonda bildirim yok | Uygulama tarafı: bildirim izni, `yakin_uyarilari` kanalı, pil tasarrufu, ön planda gösterim (#125) | Telefonda uygulama bildirim ayarlarını kontrol et; ön plan testini ayrıca yap. |
 | `failed`, `attempts = 3`, sorun giderildi | Deneme hakkı bitti | Pencere (60 dk) içindeyse hakkı sıfırla: `update public.alert_deliveries set attempts = 1 where status = 'failed' and attempts = 3;` (ekip onayıyla). Daha eski uyarılar gönderilmez, uygulamada görünür. |
+| `sure_doldu: true` ya da `last_error` `sure_doldu` | FCM yavaş yanıt veriyor; 100 saniyede bütün satırlar gönderilemedi | Kalanlar bir sonraki turda denenir. Sık oluyorsa fonksiyon günlüğünde FCM yanıt sürelerine bak. |
+| `last_error` `yarida_kaldi` | Fonksiyon sonucu yazamadan kesildi (platform süresi, ağ) | Hakkı varsa kendiliğinden yeniden denenir. Sık oluyorsa fonksiyon günlüğüne bak. |
 | Hiç satır yok | Bağlantı `active` değil, yakının `device_tokens` satırı yok ya da uyarı 60 dakikadan eski | Önce bunları kontrol et. |
 
 ### Geri alma
@@ -343,6 +359,8 @@ delete from vault.secrets where name in ('push_fonksiyon_url', 'push_cron_secret
 - **Kimlik hatasında deneme harcanır:** Bilet alındıktan sonra FCM kimlik hatası verirse o turda ayrılan satırlar
   birer deneme kaybeder (tur durdurulur, FCM'e tekrar tekrar gidilmez).
 - **Kapasite:** Tur başına en fazla 50 gönderim (dakikada 50). Demo için yeterli.
+- **Süre sınırında deneme harcanır:** 100 saniyede gönderilemeyen satırlar `failed` yazıldığı için birer deneme
+  kaybeder. FCM uzun süre yavaş kalırsa bazı satırların 3 denemesi bitebilir; uygulamada görünmeye devam ederler.
 - **CI ve canlı ortam:** CI'daki SQL testleri ve Deno testleri gerçek Supabase'e, Firebase'e ya da Google'a
   bağlanmaz. Yeşil CI, §5–§8'in yerini tutmaz.
 
@@ -358,8 +376,8 @@ delete from vault.secrets where name in ('push_fonksiyon_url', 'push_cron_secret
 | 4 | `sent` mesaj adı ister; bilinmeyen durum reddedilir; sonuçlanmış satır yeniden yazılmaz |
 | 5 | Geçici hata: 2. ve 3. deneme, sonra durur; hata metni 500 karakterle sınırlı |
 | 6 | Geçersiz token silinir, kayıt kalır, yeniden gönderim yok |
-| 7 | `sending`'de 5 dakikadan uzun kalan satır yeniden alınır, daha kısa kalan alınmaz |
-| 8 | Hata sonrası bağlantı iptal edilirse yeniden deneme yapılmaz |
+| 7 | `sending`'de 5 dakikadan uzun kalan satır yeniden alınır, daha kısa kalan alınmaz; hakkı bitmiş olan `failed` + `yarida_kaldi` olur, asılı kalmaz |
+| 8 | Hata sonrası bağlantı iptal edilirse yeniden deneme yapılmaz; o sırada yarıda kalan satır da `failed` olur |
 | 9 | Aynı telefonda çıkış + yeniden giriş: gönderilmiş uyarı tekrar gitmez, yarım kalan deneme yeni satırla sürer |
 | 10 | Telefon başka hesaba geçtiyse eski hesabın uyarısı o telefona gitmez |
 | 11 | Limit uygulanır; geçersiz limit ve pencere reddedilir |
@@ -367,7 +385,8 @@ delete from vault.secrets where name in ('push_fonksiyon_url', 'push_cron_secret
 **Deno:** `supabase/functions/send-alert-push/gonderim_test.ts` (CI'daki `edge-function-tests` işinde çalışır;
 ağa çıkmaz, sahte `fetch` kullanır). Servis hesabı denetimi, JWT imzasının açık anahtarla doğrulanması, bilet
 isteğinin biçimi, mesaj içeriği (ilaç adı yok, DEMO etiketi, "alınmadı" yerine "onay kaydedilmedi"), FCM hata
-kodlarının sınıflandırılması, turun çağrı sırası, kimlik hatasında durma, ağ hatası ve sonuç yazılamama durumları.
+kodlarının sınıflandırılması, turun çağrı sırası, kimlik hatasında durma, süre sınırında durma, ağ hatası ve sonuç
+yazılamama durumları.
 
 **Yerelde ayrıca denenenler (CI'da yok):**
 - İki eş zamanlı tur aynı satırı iki kez almadı.
