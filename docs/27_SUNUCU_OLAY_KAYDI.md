@@ -123,7 +123,7 @@ delete from supabase_migrations.schema_migrations where version = '20261206' and
 - `supabase/migrations/20261214_015_major_interaction_product_pair.sql` — yalnız `record_major_interaction_alerts()` fonksiyonunu yeniden tanımlar (`create or replace`, tekrar çalıştırılabilir); tetikleyici aynen kalır
 - `supabase/tests/major_interaction_product_pair.sql` — senaryo testleri (kurgusal veri, sonda rollback)
 
-> **Durum: Henüz uygulanmadı — ekip onayı bekleniyor.**
+> **Durum: ilac-dev'e uygulandı (10 Aralık 2026); `major_interaction_product_pair.sql` testi geçti.** Ayrıntı aşağıdaki sonuç tablosunda.
 
 ### Sorun
 
@@ -198,15 +198,17 @@ delete from supabase_migrations.schema_migrations where version = '20261214' and
 
 ### Sonuç tablosu
 
-**Uygulama durumu:** Henüz uygulanmadı — ekip onayı bekleniyor
-**Onay veren / tarih:** —
-**Uygulama tarihi:** —
-**Uygulayan:** —
+**Uygulama durumu:** Uygulandı; ürün çifti testi geçti
+**Onay veren / tarih:** Ali (#128 incelemesi ve onayı) / 9 Aralık 2026
+**Uygulama tarihi:** 10 Aralık 2026 (aşağıdaki nota bakın)
+**Uygulayan:** Metehan (SQL Editor)
 
 | Adım | Beklenen | Sonuç | Not |
 |---|---|---|---|
-| Uygulama öncesi | 007 kayıtlı, 015 kayıtlı değil | | |
-| 015 çalıştırıldı | Hatasız | | |
-| Takip tablosu | `('20261214', '015_major_interaction_product_pair')` | | |
-| `major_interaction_product_pair.sql` | `ÜRÜN ÇİFTİ OLAY SENARYOLARI GEÇTİ` | | |
-| `alert_events.sql` | `OLAY KAYDI SENARYOLARI GEÇTİ` | | |
+| Uygulama öncesi | 007 kayıtlı, 015 kayıtlı değil | Beklenenden farklı | `20261214` satırı takip tablosunda zaten vardı. İlk kimin ve ne zaman uyguladığı doğrulanmadı. |
+| 015 çalıştırıldı | Hatasız | Geçti | `Success. No rows returned`. Dosya `create or replace` olduğu için ikinci kez çalıştırmak zararsız. |
+| Takip tablosu | `('20261214', '015_major_interaction_product_pair')` | Kayıtlı | Yeniden ekleme `23505 duplicate key` verdi; satır önceden vardı, ek kayıt yapılmadı. |
+| `major_interaction_product_pair.sql` | `ÜRÜN ÇİFTİ OLAY SENARYOLARI GEÇTİ` | Geçti | 10 Aralık 2026 |
+| `alert_events.sql` | `OLAY KAYDI SENARYOLARI GEÇTİ` | Bakılmadı | ilac-dev'de çalıştırılmadı; yerelde ve CI'da geçiyor. |
+
+**Bakılmayanlar:** Gerçek gün değişimi ve gece yarısı sınırı (testte gün, kayıtlı anahtarın tarihi düne çekilerek taklit ediliyor). Gerçek hesapla çok dozlu ilaç ekleyip yakına tek bildirim gittiğinin canlı denemesi; 014'ün zamanlayıcısı açılınca yapılabilir.
