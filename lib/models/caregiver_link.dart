@@ -94,7 +94,7 @@ String formatInviteExpiry(DateTime expiresAt, [DateTime? now]) {
   String two(int v) => v.toString().padLeft(2, '0');
   final hm = '${two(expiresAt.hour)}:${two(expiresAt.minute)}';
 
-  if (diff.isNegative || diff.inSeconds <= 0) {
+  if (diff <= Duration.zero) {
     return 'Süresi doldu ($hm)';
   }
   if (diff.inMinutes < 1) {

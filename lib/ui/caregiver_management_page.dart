@@ -101,16 +101,20 @@ class _CaregiverManagementPageState extends State<CaregiverManagementPage> {
 
   void _startExpiryTicker() {
     _expiryTicker?.cancel();
-    _expiryTicker = Timer.periodic(const Duration(seconds: 30), (timer) {
-      final invite = _activeInvite;
-      if (!mounted || invite == null) {
-        timer.cancel();
-        return;
-      }
-      setState(() {});
-      // Süresi dolduktan sonra metin artık değişmez.
-      if (!invite.expiresAt.isAfter(widget.now())) timer.cancel();
-    });
+    final invite = _activeInvite;
+    if (invite == null) return;
+    final remaining = invite.expiresAt.difference(widget.now());
+    if (remaining <= Duration.zero) return;
+
+    const refreshInterval = Duration(seconds: 30);
+    _expiryTicker = Timer(
+      remaining < refreshInterval ? remaining : refreshInterval,
+      () {
+        if (!mounted) return;
+        setState(() {});
+        _startExpiryTicker();
+      },
+    );
   }
 
   Future<void> _createInvite() async {
@@ -334,10 +338,11 @@ class _CaregiverManagementPageState extends State<CaregiverManagementPage> {
 
   Widget _buildInviteSection(BuildContext context) {
     final invite = _activeInvite;
+    final now = widget.now();
     final qrPayload =
         invite == null ||
             invite.isDemo ||
-            !invite.expiresAt.isAfter(DateTime.now())
+            !invite.expiresAt.isAfter(now)
         ? null
         : buildInviteQrPayload(invite.code);
 
@@ -478,7 +483,7 @@ class _CaregiverManagementPageState extends State<CaregiverManagementPage> {
                         const SizedBox(width: 6),
                         Flexible(
                           child: Text(
-                            formatInviteExpiry(invite.expiresAt, widget.now()),
+                            formatInviteExpiry(invite.expiresAt, now),
                             key: const Key('invite_expiry_text'),
                             textAlign: TextAlign.center,
                             style: const TextStyle(
@@ -496,7 +501,9 @@ class _CaregiverManagementPageState extends State<CaregiverManagementPage> {
                       height: 50,
                       child: OutlinedButton.icon(
                         key: const Key('copy_invite_button'),
-                        onPressed: () => _copyInviteCode(invite.code),
+                        onPressed: invite.expiresAt.isAfter(now)
+                            ? () => _copyInviteCode(invite.code)
+                            : null,
                         style: OutlinedButton.styleFrom(
                           foregroundColor: kNavy,
                           side: const BorderSide(color: Color(0xFFCBD5E1)),
