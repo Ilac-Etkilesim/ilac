@@ -9,7 +9,7 @@
 - `lib/ui/add_medication_sheet.dart` — uygulama artık not üretip göndermiyor
 - `lib/ui/patient_page.dart` — başlık "Eczacı uyarısı" yerine "Etkileşim kontrolü notu"
 
-> **Durum: Henüz uygulanmadı.** 016 `ilac-dev`'e PR birleştikten sonra uygulanacak.
+> **Durum: 10 Aralık 2026'da `ilac-dev`'e uygulandı; SQL testleri geçti.** Telefonla kontrol (3. ve 4. adım) henüz yapılmadı. Ayrıntı aşağıdaki sonuç tablosunda.
 
 ## Kararlar
 
@@ -65,6 +65,22 @@ Not, ilaç eklenirken (`patient_medications` INSERT) her satır için sunucuda h
 2. Takip tablosu: `insert into supabase_migrations.schema_migrations (version, name) values ('20261215', '016_server_medication_note');`
 3. Kontrol: bir test hesabıyla kuralı olmayan bir ilaç eklenince notun boş, ciddi etkileşimli ikinci ilaçta notun dolu olduğu görülür.
 4. Eski APK (notu kendisi gönderen sürüm) ile de bir kez ilaç eklenir: ekleme başarılı olmalı ve kaydedilen not sunucunun notu olmalı. INSERT yetkisi bu yüzden korundu; SQL testinde de istemcinin gönderdiği not yok sayılarak satır ekleniyor (2b, 4c).
+
+### Sonuç tablosu
+
+**Uygulama durumu:** Uygulandı (10 Aralık 2026)
+**Uygulayan:** Metehan (SQL Editor, `ilac-dev`, PostgreSQL 17.12)
+
+| Adım | Beklenen | Sonuç | Not |
+|---|---|---|---|
+| 1. 016 çalıştırıldı | Hatasız | Geçti | `Success. No rows returned`. Çalıştırılan metin, depodaki dosyayla (commit `3072115`) sağlama toplamı karşılaştırılarak doğrulandı. |
+| 2. Takip tablosu | `('20261215', '016_server_medication_note')` | Geçti | 001–016 kayıtlı. |
+| Tetikleyici | `trg_server_medication_note` yerinde | Geçti | `pg_trigger` sorgusuyla bakıldı. |
+| `server_medication_note.sql` | `SUNUCU İLAÇ NOTU SENARYOLARI GEÇTİ` | Geçti | Rollback; veri bırakmaz. |
+| `pharmacist_note.sql` | `PHARMACIST_NOTE SENARYOLARI GECTI` | Geçti | Rollback. |
+| `alert_events.sql` | `OLAY KAYDI SENARYOLARI GEÇTİ` | Geçti | 016'dan sonra 007/015 olay kaydının bozulmadığını görmek için çalıştırıldı. |
+| 3. Test hesabıyla ilaç ekleme | Kuralsız ilaçta not boş, ciddi etkileşimde dolu | Bakılmadı | Telefonla canlı testte yapılacak. |
+| 4. Eski APK ile ekleme | Ekleme başarılı, not sunucunun notu | Bakılmadı | Telefonla canlı testte yapılacak. |
 
 ## Geri alma
 

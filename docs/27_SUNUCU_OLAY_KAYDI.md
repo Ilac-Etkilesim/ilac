@@ -209,6 +209,6 @@ delete from supabase_migrations.schema_migrations where version = '20261214' and
 | 015 çalıştırıldı | Hatasız | Geçti | `Success. No rows returned`. Dosya `create or replace` olduğu için ikinci kez çalıştırmak zararsız. |
 | Takip tablosu | `('20261214', '015_major_interaction_product_pair')` | Kayıtlı | Yeniden ekleme `23505 duplicate key` verdi; satır önceden vardı, ek kayıt yapılmadı. |
 | `major_interaction_product_pair.sql` | `ÜRÜN ÇİFTİ OLAY SENARYOLARI GEÇTİ` | Geçti | 10 Aralık 2026 |
-| `alert_events.sql` | `OLAY KAYDI SENARYOLARI GEÇTİ` | Bakılmadı | ilac-dev'de çalıştırılmadı; yerelde ve CI'da geçiyor. |
+| `alert_events.sql` | `OLAY KAYDI SENARYOLARI GEÇTİ` | Geçti | 10 Aralık 2026'da, 016 uygulandıktan sonra ilac-dev'de çalıştırıldı. Rollback. |
 
 **Bakılmayanlar:** Gerçek gün değişimi ve gece yarısı sınırı (testte gün, kayıtlı anahtarın tarihi düne çekilerek taklit ediliyor). Gerçek hesapla çok dozlu ilaç ekleyip yakına tek bildirim gittiğinin canlı denemesi; 014'ün zamanlayıcısı açılınca yapılabilir.
