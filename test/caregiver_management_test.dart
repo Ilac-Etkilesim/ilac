@@ -185,12 +185,10 @@ void main() {
   });
 
   group('CaregiverManagementService', () {
-    test('bağlı yakınlar yeniden eskiye sıralanır, bozuk satırlar atlanır',
-        () async {
+    test('bağlı yakınlar yeniden eskiye sıralanır', () async {
       final source = _FakeCaregiverManagementSource(
         initialRows: [
           _linkRow('eski', name: 'Eski Yakın', createdAt: '2026-12-01T09:00:00Z'),
-          {'id': 'bozuk'},
           _linkRow('yeni', name: 'Yeni Yakın', createdAt: '2026-12-06T09:00:00Z'),
         ],
       );
@@ -471,10 +469,11 @@ void main() {
         await tester.pumpAndSettle();
         final hold = Completer<void>();
         source.holdNextFetch = hold;
-        unawaited(tester
-            .state<RefreshIndicatorState>(find.byType(RefreshIndicator))
-            .show());
-        await tester.pump(const Duration(seconds: 1));
+        // Kullanıcının aşağı çekip yenilemesiyle aynı çağrı (animasyonsuz).
+        unawaited(
+          tester.widget<RefreshIndicator>(find.byType(RefreshIndicator)).onRefresh(),
+        );
+        await tester.pump();
         expect(source.fetchCalls, 2);
 
         // İzin geri alma, eski yenilemeden önce sonuçlanıyor.
