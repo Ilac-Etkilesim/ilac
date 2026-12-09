@@ -7,10 +7,14 @@ Sürüm numaraları `MAJOR.MINOR.PATCH` biçimindedir; `pubspec.yaml`'daki `+N` 
 numarası her sürümde bir artar. Her başlık bir GitHub Release'e karşılık gelir ve
 `## [x.y.z]` bölümü o sürümün notu olarak kullanılır (bkz. README → Sürüm çıkarma).
 
-## [0.6.0] - Yayımlanmadı
+## [0.6.0] - 10.12.2026
 
-Sprint 6–7 boyunca `dev`e birleşen işleri içerir. Etiket, APK ve sürüm tarihi lider onayıyla
-eklenecek (#105). Yakın hesabıyla deneme adımları: README → Yakın hesabıyla deneme.
+İlk etiketli sürüm. Sprint 6–7 işlerini ve ayrıca etiketlenmeyen 0.5.0'ın (Sprint 0–5) tamamını
+içerir; o işler aşağıdaki 0.5.0 bölümünde. Yakın hesabıyla deneme adımları: README → Yakın hesabıyla
+deneme.
+
+APK, ekibin geliştirme sunucusuna (`ilac-dev`) bağlıdır. Gerçek sağlık bilgisi girmeyin;
+katalogdaki ürünler ve etkileşim kuralları sınırlı, temsili bir alt kümedir.
 
 ### Sprint 7 — Yakına bildirim ve sunucu ilaç notu
 - Yakın uyarılarını FCM ile telefona gönderen sunucu fonksiyonu (`send-alert-push`). Gönderim anında yakının izni yeniden denetleniyor; aynı uyarı aynı cihaza bir kez gönderiliyor (#73, #127).
@@ -28,14 +32,14 @@ eklenecek (#105). Yakın hesabıyla deneme adımları: README → Yakın hesabı
 - Migration sürüm öneklerinin tekilliği CI'da denetleniyor (#110).
 
 ### Bilinen sınırlar
-- Telefona anlık bildirim yalnızca `google-services.json` ile derlenen APK'da gelir. Dosya Git'te olmadığı için Release APK'sı bildirim almaz; uyarılar uygulamadaki Uyarı Geçmişi'nde görünür.
+- Telefona anlık bildirim yalnızca Firebase yapılandırmasıyla (`google-services.json`) derlenen APK'da gelir. Dosya Git'te yoktur; Release APK'sı onu `GOOGLE_SERVICES_JSON` secret'ından alır, secret tanımlı değilse bildirim almaz. Uyarılar her durumda uygulamadaki Uyarı Geçmişi'nde görünür.
 - Bildirim gönderim zamanlayıcısı ekip onayıyla açılacak (docs/37 §7). Açılana kadar uyarılar yalnızca uygulamada görünür.
 - İki telefonla uçtan uca test (#77) sürüyor.
 - Etkileşim kontrolünün sınırları 0.5.0'daki gibidir: uyarı çıkmaması iki ilacın birlikte kullanılabileceği anlamına gelmez.
 
-## [0.5.0] - Yayımlanmadı
+## [0.5.0] - Etiketlenmedi
 
-İlk etiketli sürüm. Sprint 0–5 boyunca `dev`e birleşen işleri içerir.
+Bu sürüm ayrıca etiketlenmedi; Sprint 0–5 boyunca `dev`e birleşen bu işler 0.6.0 ile yayımlandı.
 Uçtan uca demo senaryosu (S5-01): `docs/33_SPRINT5_UCTAN_UCA_DEMO_SENARYOSU.md`.
 
 APK, ekibin geliştirme sunucusuna (`ilac-dev`) bağlıdır. Gerçek sağlık bilgisi girmeyin;

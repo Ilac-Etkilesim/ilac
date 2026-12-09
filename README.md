@@ -10,7 +10,7 @@ doz onaylarını takip edebilir. Flutter (Android) + Supabase.
 > birlikte kullanılabileceği anlamına gelmez. Katalogdaki ürünler temsilidir.
 > Uygulamaya **gerçek sağlık bilgisi girmeyin.**
 
-**Güncel sürüm:** `v0.5.0` — değişiklikler için [`CHANGELOG.md`](CHANGELOG.md).
+**Güncel sürüm:** `v0.6.0` — değişiklikler için [`CHANGELOG.md`](CHANGELOG.md).
 
 ## Neler var?
 
@@ -88,8 +88,9 @@ Notlar:
 - Test hesapları `ilac-dev`'de zaten bağlı olabilir. O durumda kod kullanılınca "Bu hastaya zaten
   bağlısınız." mesajı çıkar; bağlantıyı baştan denemek için önce 6. adımla izni geri alın.
 - Telefona anlık bildirim (FCM) yalnızca `android/app/google-services.json` dosyasıyla derlenen APK'da
-  gelir. Bu dosya Git'te olmadığı için CI ve Release APK'ları bildirim almaz; uyarılar yine **Uyarı
-  Geçmişi**'nde görünür. Ayrıntı: `docs/37`, `docs/38`.
+  gelir. Bu dosya Git'te yoktur: CI APK'sı bildirim almaz, Release APK'sı ise dosyayı
+  `GOOGLE_SERVICES_JSON` secret'ından alır. Uyarılar her durumda **Uyarı Geçmişi**'nde görünür. Ayrıntı:
+  `docs/37`, `docs/38`.
 - Ekranlardaki bilgiler tıbbi tavsiye değildir; ilaçlarla ilgili sorular için eczacıya veya hekime
   danışılmalıdır.
 
@@ -160,7 +161,9 @@ Claude Code çalışma kuralları: `CLAUDE.md`.
    ve GitHub Release'e ekler.
 
 Workflow'un ihtiyaç duyduğu repository secret'ları: `SUPABASE_URL`, `SUPABASE_PUBLISHABLE_KEY`,
-`ANDROID_KEYSTORE_BASE64`, `ANDROID_KEYSTORE_PASSWORD`. İmza anahtarı (`upload-keystore.jks`)
+`ANDROID_KEYSTORE_BASE64`, `ANDROID_KEYSTORE_PASSWORD`. İsteğe bağlı: `GOOGLE_SERVICES_JSON`
+(`android/app/google-services.json` dosyasının tamamı); tanımlıysa APK Firebase'li derlenir ve yakın
+uyarısı bildirimlerini alabilir, değilse APK yine derlenir ama telefona bildirim gelmez. İmza anahtarı (`upload-keystore.jks`)
 Git'e girmez; yedeği ekipte güvenli bir yerde tutulur. Anahtar kaybolursa yeni sürümler eskisinin
 üzerine kurulamaz; kullanıcıların uygulamayı silip yeniden kurması gerekir.
 
