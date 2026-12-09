@@ -4,6 +4,7 @@ import '../services/auth_service.dart';
 import '../services/password_reset_service.dart';
 import 'forgot_password_page.dart';
 import 'medication_app.dart';
+import 'register_page.dart';
 
 /// Kullanıcı giriş ekranı (Sprint 2 - Mobil Giriş).
 ///
@@ -34,11 +35,32 @@ class _LoginPageState extends State<LoginPage> {
   bool _obscurePassword = true;
   String? _errorMessage;
 
+  /// Hesap oluşturma dönüşünde gösterilen bilgi metni (hata değil).
+  String? _infoMessage;
+
   @override
   void dispose() {
     _emailController.dispose();
     _passwordController.dispose();
     super.dispose();
+  }
+
+  /// Hesap oluşturma ekranını açar. Doğrulama bekleniyorsa dönen metin
+  /// bilgilendirme olarak gösterilir; bu bir hata değildir.
+  Future<void> _openRegister() async {
+    setState(() {
+      _errorMessage = null;
+      _infoMessage = null;
+    });
+
+    final mesaj = await Navigator.of(context).push<String>(
+      MaterialPageRoute(
+        builder: (_) => RegisterPage(authService: widget.authService),
+      ),
+    );
+
+    if (!mounted || mesaj == null) return;
+    setState(() => _infoMessage = mesaj);
   }
 
   Future<void> _handleSignIn() async {
@@ -213,6 +235,40 @@ class _LoginPageState extends State<LoginPage> {
                       ),
                     ),
                     const SizedBox(height: 20),
+
+                    // Bilgi Mesajı Alanı: hesap oluşturuldu, doğrulama bekleniyor.
+                    // Yeşil değil mavi; "giriş yapıldı" izlenimi vermemeli.
+                    if (_infoMessage != null) ...[
+                      Container(
+                        key: const Key('login_info_box'),
+                        padding: const EdgeInsets.all(12),
+                        decoration: BoxDecoration(
+                          color: const Color(0xFFDBEAFE),
+                          borderRadius: BorderRadius.circular(12),
+                          border: Border.all(color: const Color(0xFF93C5FD)),
+                        ),
+                        child: Row(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            const Icon(Icons.mark_email_unread_outlined,
+                                color: Color(0xFF1D4ED8), size: 22),
+                            const SizedBox(width: 10),
+                            Expanded(
+                              child: Text(
+                                _infoMessage!,
+                                style: const TextStyle(
+                                  fontSize: 14,
+                                  fontWeight: FontWeight.w600,
+                                  color: Color(0xFF1E40AF),
+                                  height: 1.3,
+                                ),
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
+                      const SizedBox(height: 16),
+                    ],
 
                     // Hata Mesajı Alanı
                     if (_errorMessage != null) ...[
@@ -411,6 +467,31 @@ class _LoginPageState extends State<LoginPage> {
                                   fontWeight: FontWeight.w700,
                                 ),
                               ),
+                      ),
+                    ),
+                    const SizedBox(height: 12),
+
+                    // Hesap Oluştur Butonu: daha önce girişi olmayanlar için.
+                    SizedBox(
+                      height: 52,
+                      child: OutlinedButton.icon(
+                        key: const Key('login_register_button'),
+                        onPressed: _isLoading ? null : _openRegister,
+                        icon: const Icon(Icons.person_add_alt, color: kBlue),
+                        label: const Text(
+                          'Hesap Oluştur',
+                          style: TextStyle(
+                            fontSize: 16,
+                            fontWeight: FontWeight.w700,
+                            color: kBlue,
+                          ),
+                        ),
+                        style: OutlinedButton.styleFrom(
+                          side: const BorderSide(color: kBlue, width: 1.5),
+                          shape: RoundedRectangleBorder(
+                            borderRadius: BorderRadius.circular(16),
+                          ),
+                        ),
                       ),
                     ),
                     const SizedBox(height: 12),

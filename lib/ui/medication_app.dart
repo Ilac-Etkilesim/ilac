@@ -2,7 +2,10 @@ import 'package:flutter/material.dart';
 import '../core/gs1_parser.dart';
 import '../models/risk_result.dart';
 import '../services/auth_service.dart';
+import '../services/caregiver_summary_service.dart';
 import '../services/catalog_service.dart';
+import '../services/medication_service.dart';
+import 'add_medication_sheet.dart';
 import '../services/risk_service.dart';
 import 'alert_history_page.dart';
 import 'caregiver_page.dart';
@@ -10,6 +13,7 @@ import 'login_page.dart';
 import 'patient_page.dart';
 import 'scan_result_sheet.dart';
 import 'scanner_page.dart';
+import '../services/notification_service.dart';
 
 const kBlue = Color(0xFF2469CE);
 const kNavy = Color(0xFF19345E);
@@ -21,14 +25,18 @@ class MedicationApp extends StatelessWidget {
     this.home,
     this.authService = const AuthService(),
     this.catalogService = const CatalogService(),
+    this.medicationService = const MedicationService(),
     this.riskService = const RiskService(),
+    this.caregiverSummaryService = const CaregiverSummaryService(),
   });
 
   /// Test veya özel durumlar için başlangıç ekranı override'ı.
   final Widget? home;
   final AuthService authService;
   final CatalogService catalogService;
+  final MedicationService medicationService;
   final RiskService riskService;
+  final CaregiverSummaryService caregiverSummaryService;
 
   @override
   Widget build(BuildContext context) {
@@ -42,13 +50,17 @@ class MedicationApp extends StatelessWidget {
             ? HomeShell(
                 isDemoMode: true,
                 catalogService: catalogService,
+                medicationService: medicationService,
                 riskService: riskService,
+                caregiverSummaryService: caregiverSummaryService,
               )
             : (authService.isAuthenticated
                 ? HomeShell(
                     isDemoMode: false,
                     catalogService: catalogService,
+                    medicationService: medicationService,
                     riskService: riskService,
+                    caregiverSummaryService: caregiverSummaryService,
                   )
                 : const LoginPage()));
 
@@ -90,13 +102,17 @@ class HomeShell extends StatefulWidget {
     this.isDemoMode = true,
     this.authService = const AuthService(),
     this.catalogService = const CatalogService(),
+    this.medicationService = const MedicationService(),
     this.riskService = const RiskService(),
+    this.caregiverSummaryService = const CaregiverSummaryService(),
   });
 
   final bool isDemoMode;
   final AuthService authService;
   final CatalogService catalogService;
+  final MedicationService medicationService;
   final RiskService riskService;
+  final CaregiverSummaryService caregiverSummaryService;
 
   @override
   State<HomeShell> createState() => _HomeShellState();
@@ -104,6 +120,43 @@ class HomeShell extends StatefulWidget {
 
 class _HomeShellState extends State<HomeShell> {
   int selectedIndex = 0;
+  @override
+  void initState() {
+    super.initState();
+    final userId = widget.authService.currentUser?.id;
+
+    if (userId != null && !widget.isDemoMode) {
+      NotificationService.instance
+          .allowUserReminders(userId);
+    }
+
+    NotificationService.instance.selectedDoseId
+        .addListener(_onNotificationTap);
+
+    if (NotificationService.instance.selectedDoseId.value != null) {
+      selectedIndex = 0;
+    }
+  }
+
+  void _onNotificationTap() {
+    if (!mounted) return;
+
+    if (NotificationService.instance.selectedDoseId.value == null) {
+      return;
+    }
+
+    setState(() {
+      selectedIndex = 0;
+    });
+  }
+
+  @override
+  void dispose() {
+    NotificationService.instance.selectedDoseId
+        .removeListener(_onNotificationTap);
+
+    super.dispose();
+  }
 
   Future<void> _scan() async {
     final code = await Navigator.of(context).push<String?>(
@@ -124,6 +177,9 @@ class _HomeShellState extends State<HomeShell> {
     }
     if (!mounted) return;
 
+    // "Listeme ekle" yalnızca sunucuya yazabildiğimizde anlamlı; DEMO modunda
+    // düğme hiç gösterilmez, çünkü kayıt hiçbir yere gitmez (Issue #62).
+    final eklenebilir = widget.medicationService.sunucuyaHazir;
     // Etkileşim kontrolü yalnızca katalogda karşılığı bulunan bir ürün için
     // anlamlıdır (Issue #54). Ürün bulunamadıysa ya da katalog sorgulanamadıysa
     // sunucuya sorulacak bir ürün yok; risk kartı gösterilmez.
@@ -139,6 +195,26 @@ class _HomeShellState extends State<HomeShell> {
       result: lookupResult,
       risk: risk,
       onRetry: lookupResult.status == CatalogStatus.sorgulanamadi ? _scan : null,
+      onAddToList: eklenebilir ? () => _addToList(lookupResult) : null,
+    );
+  }
+
+  /// Okutulan ürünü hastanın listesine ekler ve liste ekranını tazeler.
+  Future<void> _addToList(CatalogResult result) async {
+    // Önce sonuç sayfasını kapat, ekleme formu onun yerine açılsın.
+    Navigator.of(context).pop();
+
+    final eklendi = await AddMedicationSheet.show(
+      context,
+      result: result,
+      medicationService: widget.medicationService,
+    );
+    if (!mounted || eklendi != true) return;
+
+    // Liste tazelemesi MedicationService.medicationsChanged uzerinden
+    // kendiliginden olur; addMedication basarili olunca sinyali artiriyor.
+    ScaffoldMessenger.of(context).showSnackBar(
+      const SnackBar(content: Text('İlaç listenize eklendi.')),
     );
   }
 
@@ -169,15 +245,69 @@ class _HomeShellState extends State<HomeShell> {
       ),
     );
 
+
     if (confirmed == true && mounted) {
+      final userId = widget.authService.currentUser?.id;
+
+      try {
+        if (userId != null) {
+          NotificationService.instance
+              .blockUserReminders(userId);
+
+          await NotificationService.instance
+              .clearUserReminders(userId);
+        }
+      } catch (e) {
+        debugPrint('Hatırlatmalar temizlenemedi: $e');
+        if (userId != null) {
+          NotificationService.instance
+              .allowUserReminders(userId);
+
+          MedicationService.medicationsChanged.value++;
+        }
+
+        if (!mounted) return;
+
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(
+            content: Text(
+              'Hatırlatmalar temizlenemedi. '
+                  'Lütfen tekrar deneyiniz.',
+            ),
+          ),
+        );
+
+        return;
+      }
+
       await widget.authService.signOut();
+
       if (!mounted) return;
+
+      if (widget.authService.isAuthenticated) {
+        if (userId != null) {
+          NotificationService.instance
+              .allowUserReminders(userId);
+
+          MedicationService.medicationsChanged.value++;
+        }
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(
+            content: Text(
+              'Oturum kapatılamadı. Lütfen tekrar deneyiniz.',
+            ),
+          ),
+        );
+
+        return;
+      }
 
       Navigator.of(context).pushAndRemoveUntil(
         MaterialPageRoute(builder: (_) => const LoginPage()),
-        (route) => false,
+            (route) => false,
       );
     }
+
   }
 
   @override
@@ -231,7 +361,13 @@ class _HomeShellState extends State<HomeShell> {
       ),
       body: IndexedStack(
         index: selectedIndex,
-        children: const [PatientPage(), CaregiverPage()],
+        children: [
+          PatientPage(medicationService: widget.medicationService),
+          CaregiverPage(
+            summaryService: widget.caregiverSummaryService,
+            authService: widget.authService,
+          ),
+        ],
       ),
       floatingActionButtonLocation: FloatingActionButtonLocation.centerFloat,
       floatingActionButton: selectedIndex == 0

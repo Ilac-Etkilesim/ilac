@@ -1,4 +1,3 @@
-
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:mobile_scanner/mobile_scanner.dart';
@@ -12,8 +11,7 @@ class ScannerPage extends StatefulWidget {
 }
 
 class _ScannerPageState extends State<ScannerPage> {
-  final MobileScannerController _scannerController =
-      MobileScannerController();
+  final MobileScannerController _scannerController = MobileScannerController();
 
   bool handled = false;
   bool _manualEntryOpen = false;
@@ -81,11 +79,9 @@ class _ScannerPageState extends State<ScannerPage> {
     } catch (_) {
       if (!mounted) return;
 
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(
-          content: Text('Flaş kullanılamıyor.'),
-        ),
-      );
+      ScaffoldMessenger.of(
+        context,
+      ).showSnackBar(const SnackBar(content: Text('Flaş kullanılamıyor.')));
     }
   }
 
@@ -151,10 +147,7 @@ class _ScannerPageState extends State<ScannerPage> {
                       onPressed: () {
                         setState(() => _scanWarning = null);
                       },
-                      icon: const Icon(
-                        Icons.close,
-                        color: Colors.white,
-                      ),
+                      icon: const Icon(Icons.close, color: Colors.white),
                       tooltip: 'Uyarıyı kapat',
                     ),
                   ],
@@ -209,8 +202,7 @@ class _ManualGtinDialog extends StatefulWidget {
   const _ManualGtinDialog();
 
   @override
-  State<_ManualGtinDialog> createState() =>
-      _ManualGtinDialogState();
+  State<_ManualGtinDialog> createState() => _ManualGtinDialogState();
 }
 
 class _ManualGtinDialogState extends State<_ManualGtinDialog> {
@@ -239,10 +231,7 @@ class _ManualGtinDialogState extends State<_ManualGtinDialog> {
   @override
   Widget build(BuildContext context) {
     return Dialog(
-      insetPadding: const EdgeInsets.symmetric(
-        horizontal: 16,
-        vertical: 12,
-      ),
+      insetPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
 
       // Klavye açıkken tüm pencerenin kaydırılmasını sağlar.
       child: SingleChildScrollView(
@@ -271,14 +260,26 @@ class _ManualGtinDialogState extends State<_ManualGtinDialog> {
               keyboardType: TextInputType.number,
 
               inputFormatters: [
-                FilteringTextInputFormatter.digitsOnly,
-              ],
+                TextInputFormatter.withFunction((oldValue, newValue) {
+                  String? error;
 
+                  if (RegExp(r'[^0-9]').hasMatch(newValue.text)) {
+                    error = 'GTIN kodu yalnızca rakamlardan oluşmalıdır.';
+                  } else if (newValue.text.length > 14) {
+                    error = 'GTIN kodu 14 haneden uzun olamaz.';
+                  }
+
+                  if (error != null) {
+                    setState(() => _error = error);
+                    return oldValue;
+                  }
+
+                  return newValue;
+                }),
+              ],
               maxLength: 14,
 
-              style: const TextStyle(
-                fontSize: 18,
-              ),
+              style: const TextStyle(fontSize: 18),
 
               decoration: InputDecoration(
                 hintText: '99990000000008',
@@ -308,10 +309,7 @@ class _ManualGtinDialogState extends State<_ManualGtinDialog> {
             const Text(
               'Elle girilen kod ilaç güvenliğini doğrulamaz; '
               'yalnızca katalog eşleştirme denemesidir.',
-              style: TextStyle(
-                fontSize: 13,
-                color: Color(0xFF526783),
-              ),
+              style: TextStyle(fontSize: 13, color: Color(0xFF526783)),
             ),
 
             const SizedBox(height: 16),
@@ -323,15 +321,11 @@ class _ManualGtinDialogState extends State<_ManualGtinDialog> {
               runSpacing: 8,
               children: [
                 TextButton(
-                  onPressed: () =>
-                      Navigator.of(context).pop(),
+                  onPressed: () => Navigator.of(context).pop(),
                   child: const Text('Vazgeç'),
                 ),
 
-                FilledButton(
-                  onPressed: _submit,
-                  child: const Text('Onayla'),
-                ),
+                FilledButton(onPressed: _submit, child: const Text('Onayla')),
               ],
             ),
           ],

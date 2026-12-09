@@ -13,6 +13,8 @@ flutter_*.png
 **/.env
 **/.env.*
 !.env.example
+dart_define.json
+!dart_define.example.json
 android/local.properties
 android/key.properties
 *.jks

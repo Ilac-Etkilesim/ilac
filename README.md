@@ -1,70 +1,142 @@
 # İlaç Kullanım ve Yakınlık Takip Sistemi
-## Sprint 0 — Flutter teknik prototipi (DEMO, klinik ürün değil)
 
-**Önemli:** Bu paket çalışan ürün olduğunu iddia etmez. Ekranlarda örnek ilaçlar kullanılır; doz onayı bellekte tutulur.
-Kamera gerçek GS1 DataMatrix okuma denemesini yapar, ancak **ilaç tanımlama ve tıbbi etkileşim analizi bağlı değildir**.
-Yerel bildirim yalnızca kullanıcı butona bastığında bir **test bildirimi** olarak gösterilir.
-Hasta-yakın bağlantısı ve FCM gönderimi henüz yoktur.
+Mobil uygulama dersi grup projesi. Hasta, ilaçlarını telefonuna ekler, karekodu okutarak
+bilinen etkileşim kurallarına karşı kontrol ettirir ve dozlarını onaylar; izin verdiği yakını
+doz onaylarını takip edebilir. Flutter (Android) + Supabase.
 
-### Mevcut GitHub deposuna ekleme
-Klonlanmış `Ilac-Etkilesim/ilac` deposuna **yalnızca ZIP içindeki `ilac_yakinlik_sprint0` klasörünün İÇERİĞİNİ** ekleyin. `.git/` klasörünü silmeyin veya değiştirmeyin. Çakışmaları kontrol edin. Detaylar: `docs/07_MEVCUT_GITHUB_DEPOSUNA_KURULUM.md`. Claude Code çalışma kuralları: `CLAUDE.md`.
+> ⚠️ **DEMO — klinik ürün değildir.**
+> Uygulama tedavi önerisi vermez ve hekim/eczacı görüşünün yerini tutmaz. Etkileşim kontrolü,
+> kaynak gösterilen **küçük bir kural alt kümesiyle** sınırlıdır; uyarı çıkmaması iki ilacın
+> birlikte kullanılabileceği anlamına gelmez. Katalogdaki ürünler temsilidir.
+> Uygulamaya **gerçek sağlık bilgisi girmeyin.**
 
-### Gerekenler
-- Flutter **3.38.1+** ve bununla uyumlu Dart SDK
-- Android Studio/Android SDK ve USB hata ayıklaması açık bir Android telefon
-- Python 3 (yalnızca native proje oluşturma yardımcı betiği için)
-- Git (önerilir)
+**Güncel sürüm:** `v0.5.0` — değişiklikler için [`CHANGELOG.md`](CHANGELOG.md).
 
-### Kurulum
-1. ZIP'i çıkar ve terminalde proje klasörüne gir.
-2. `flutter doctor -v` komutuyla ortamı denetle.
-3. `python tools/bootstrap_native.py` komutunu **bir kez** çalıştır. (Varsa `python3` kullan.)
-4. `flutter pub get`
-5. `flutter analyze`
-6. `flutter test`
-7. `flutter devices` ile telefonu gör, ardından `flutter run`.
+## Neler var? (v0.5.0)
 
-Bu çalışma ortamında Flutter SDK bulunmadığı için proje tarafımızdan `flutter run` ile derlenememiştir.
-Paket sürümleri resmi pub.dev kaynaklarına göre seçilmiştir; ekip makinesinde test edilmelidir.
-
-### Opsiyonel Supabase ayarı
-Önce Supabase'te **geliştirme projesi** oluşturun. `supabase/migrations/...sql` yalnızca inceleme sonrası uygulanmalıdır.
-Auth ve canlı veritabanı arayüzleri henüz bağlı değildir.
-
-İlk bağlantı kontrolü için (publishable key):
-```
-flutter run --dart-define=SUPABASE_URL=https://YOURPROJECT.supabase.co --dart-define=SUPABASE_PUBLISHABLE_KEY=YOUR_PUBLISHABLE_KEY
-```
-`service_role` veya başka bir gizli sunucu anahtarını **asla** `--dart-define` ile mobil uygulamaya koymayın.
-Ekipte gerçek kullanıcı tıbbi bilgilerini demo projesine girmeyin.
-
-### Sprint 0 modülleri
 | Parça | Durum |
 |---|---|
-| Flutter ekran iskeleti | Kod hazır; cihazda doğrulama bekliyor |
-| İlaç kartları / doz onayı | Bellek içi DEMO |
-| GS1 DataMatrix okuma | Kamera kodu yazıldı; fiziksel cihaz testi bekliyor |
-| GTIN ayrıştırma | İlk basit ayrıştırıcı + birim testleri |
-| Android test bildirimi | Anlık bildirim kodu; izin/test bekliyor |
-| Supabase şeması/RLS | SQL taslağı, uygulanmadı |
-| Supabase Auth | Sonraki sprint |
-| Yakın bağlantısı/FCM | Sonraki sprint |
-| Gerçek ilaç verileri ve klinik risk değerlendirmesi | Henüz yok |
+| Giriş ve kayıt (Supabase Auth) | Var |
+| Karekod (GS1 DataMatrix) okuma ve elle GTIN girişi | Var; katalogda olmayan ürün ayrıca belirtilir |
+| Katalog sorgusu: ürün adı ve etken madde | Var; temsili alt küme |
+| Etkileşim kontrolü (`check_drug_risk`) | Var; kaynaklı küçük kural alt kümesi |
+| Hasta ana ekranı: bugünün ilaçları ve "İçtim" onayı | Var; onay sunucuya yazılır |
+| Yerel hatırlatmalar | Var; sunucudaki ilaç listesinden kurulur |
+| Hasta–yakın bağlantısı | Sunucu tarafı hazır; ekranlar Sprint 6'da |
+| Yakına anlık bildirim (FCM) | Henüz yok (Sprint 7) |
+| İnternet yokken doz onayını bekletme | Henüz yok |
 
-### Dosyalar
-- `lib/`: Flutter prototipi
-- `test/`: Dart/Flutter testleri
-- `supabase/migrations/`: taslak veritabanı/erişim kuralları
-- `data/`: **yalnızca kurgusal** test verisi
-- `docs/`: mimari, ekip, Sprint 0 ve kalite süreci
-- `.github/`: Issue/PR şablonları
+Ayrıntılı sprint geçmişi: [`CHANGELOG.md`](CHANGELOG.md). Uçtan uca demo akışı:
+`docs/33_SPRINT5_UCTAN_UCA_DEMO_SENARYOSU.md`.
 
-### İlk hafta kabul kapısı
-Aynı telefon üzerinde uygulama açılması, DataMatrix GTIN okunması ve anlık deneme bildirimi görülmesi
-+ Supabase Auth/RLS taslağının teknik incelemesi. Başarısızlıklar raporlanır; gerçekmiş gibi gösterilmez.
+## APK'yı indirip kurmak (Android)
 
-### Kaynaklar
+1. [Releases](https://github.com/Ilac-Etkilesim/ilac/releases) sayfasını telefondan açın.
+2. En üstteki sürümün altında **Assets** bölümündeki `ilac-takip-vX.Y.Z.apk` dosyasını indirin.
+3. Dosyayı açın. Android "bilinmeyen uygulamaları yükleme" izni isterse, indirdiğiniz uygulamaya
+   (tarayıcı veya Dosyalar) bu izni verin ve kurulumu onaylayın.
+4. Uygulama sorduğunda bildirim ve kamera izinlerini verin; hatırlatmalar ve karekod okuma bunlara bağlıdır.
+   Giriş yapmadan denemek için giriş ekranında **Giriş Yapmadan Demo Olarak Devam Et** seçilebilir.
+
+- APK, ekibin **geliştirme sunucusuna** (`ilac-dev`) bağlıdır.
+- Telefonda daha önce `flutter run` ile kurulmuş bir sürüm varsa önce onu kaldırın: imzaları farklı
+  olduğu için Release APK'sı onun üzerine kurulmaz. Release'ler aynı anahtarla imzalandığı için
+  sonraki sürümler (`v0.6.0`…) birbirinin üzerine kurulur.
+
+## Test hesabı
+
+`ilac-dev` üzerinde kalıcı iki test hesabı vardır:
+
+| Rol | E-posta |
+|---|---|
+| Hasta | `test-hasta@example.invalid` |
+| Yakın | `test-yakin@example.invalid` |
+
+Şifreler **yalnızca ekip içinde** paylaşılır; bu depoya yazılmaz. Ayrıntı:
+`docs/19_SUPABASE_CANLI_KURULUM_2026-11-23.md` §4. Giriş ekranındaki **Hesap Oluştur** düğmesiyle kendi
+deneme hesabınızı da açabilirsiniz.
+
+## Geliştirme ortamı
+
+### Gerekenler
+- Flutter **3.38.1** (CI ile aynı sürüm) ve onunla gelen Dart SDK
+- Android Studio / Android SDK ve USB hata ayıklaması açık bir Android telefon (veya emülatör)
+- Git
+
+### Kurulum
+```
+git clone https://github.com/Ilac-Etkilesim/ilac.git
+cd ilac
+git checkout dev
+flutter doctor -v
+flutter pub get
+flutter analyze
+flutter test
+flutter run
+```
+
+Anahtar verilmeden çalıştırılırsa uygulama **DEMO modunda** açılır: sunucuya hiç gitmez,
+temsili verilerle çalışır.
+
+### Supabase'e bağlanmak
+`dart_define.example.json` dosyasını `dart_define.json` adıyla kopyalayın ve içine proje URL'sini
+ve **publishable** anahtarı yazın (değerler ekip içinde paylaşılır):
+
+```
+cp dart_define.example.json dart_define.json
+flutter run --dart-define-from-file=dart_define.json
+```
+
+- `dart_define.json` `.gitignore` içindedir; Git'e girmez.
+- `service_role` veya başka bir gizli sunucu anahtarını **asla** uygulamaya koymayın.
+- Katalog ve ilaç tabloları yalnızca giriş yapmış kullanıcılara açıktır; giriş yapılmamışsa
+  servisler sunucuya istek göndermez, "oturum açılmadı" durumu döner.
+
+### Veritabanı değişiklikleri
+- Migration'lar `supabase/migrations/` altındadır; dosya adındaki tarih öneki sürüm numarasıdır ve
+  her dosyada farklı olmalıdır (`supabase/ci/README.md`).
+- Migration'lar `ilac-dev`'e **elle ve ekip onayıyla** uygulanır; otomatik uygulanmaz.
+- `supabase/tests/` altındaki SQL testleri, `supabase/` klasörüne dokunan her PR'da CI'da çalışır.
+
+## Ekip akışı
+
+`feature/...` dalı → PR (`dev`'e) → teknik inceleme → liderin süreç onayı → `dev`.
+Kararlı sürümler `dev` → `main` birleştirmesiyle alınır. Her PR'da `flutter analyze`,
+`flutter test` ve Android derlemesi CI'da çalışır. Ayrıntı: `docs/05_GITHUB_VE_KALITE.md`,
+Claude Code çalışma kuralları: `CLAUDE.md`.
+
+## Sürüm çıkarma (ekip için)
+
+1. `dev` üzerinde bir PR ile:
+   - `pubspec.yaml` → `version: X.Y.Z+N` (`N` her sürümde bir artar; `0.5.0+5`, `0.6.0+6`…).
+   - `CHANGELOG.md` → `## [X.Y.Z] - GG.AA.YYYY` bölümü. Bu bölüm Release notu olur.
+2. Lider onayıyla `dev` → `main` PR'ı açılır ve birleştirilir.
+3. `main` üzerinden etiket atılır:
+   ```
+   git checkout main
+   git pull
+   git tag vX.Y.Z
+   git push origin vX.Y.Z
+   ```
+4. **Sürüm** workflow'u (`.github/workflows/release.yml`) etiketin `main`'de olduğunu ve
+   `pubspec.yaml`/`CHANGELOG.md` ile uyuştuğunu denetler, testleri çalıştırır, imzalı APK'yı derler
+   ve GitHub Release'e ekler.
+
+Workflow'un ihtiyaç duyduğu repository secret'ları: `SUPABASE_URL`, `SUPABASE_PUBLISHABLE_KEY`,
+`ANDROID_KEYSTORE_BASE64`, `ANDROID_KEYSTORE_PASSWORD`. İmza anahtarı (`upload-keystore.jks`)
+Git'e girmez; yedeği ekipte güvenli bir yerde tutulur. Anahtar kaybolursa yeni sürümler eskisinin
+üzerine kurulamaz; kullanıcıların uygulamayı silip yeniden kurması gerekir.
+
+## Dosyalar
+- `lib/`: Flutter uygulaması · `test/`: Dart/Flutter testleri
+- `supabase/migrations/`: veritabanı ve erişim kuralları · `supabase/tests/`: SQL testleri
+- `supabase/ci/`: CI'daki Supabase taklit katmanı
+- `data/`: **yalnızca kurgusal** test verisi · `docs/`: kararlar, kurulum ve test raporları
+- `.github/`: CI, sürüm workflow'u, Issue/PR şablonları
+
+## Kaynaklar
 - https://docs.flutter.dev/
 - https://supabase.com/docs/guides/getting-started/quickstarts/flutter
+- https://docs.flutter.dev/deployment/android#sign-the-app
 - https://pub.dev/packages/mobile_scanner
 - https://pub.dev/packages/flutter_local_notifications

@@ -7,6 +7,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:ilac_yakinlik_takip/services/dose_storage.dart';
 import 'package:ilac_yakinlik_takip/services/notification_service.dart';
 import 'package:shared_preferences/shared_preferences.dart';
+import 'package:ilac_yakinlik_takip/services/reminder_planner.dart';
 
 void main() {
   final binding = TestWidgetsFlutterBinding.ensureInitialized();
@@ -37,6 +38,15 @@ void main() {
         case 'canScheduleExactNotifications':
         case 'requestExactAlarmsPermission':
           return exactAlarmEnabled;
+        case 'pendingNotificationRequests':
+          return scheduled.entries.map((entry) {
+            return <String, Object?>{
+              'id': entry.key,
+              'title': entry.value['title'],
+              'body': entry.value['body'],
+              'payload': entry.value['payload'],
+            };
+          }).toList();
         case 'zonedSchedule':
           final args = call.arguments as Map<Object?, Object?>;
           scheduled[args['id'] as int] = args;
@@ -87,7 +97,10 @@ void main() {
   test('bildirim izni reddedilirse hatırlatma planlamaz', () async {
     notificationsEnabled = false;
 
-    expect(await scheduleDaily(), DailyReminderResult.notificationPermissionDenied);
+    expect(
+      await scheduleDaily(),
+      DailyReminderResult.notificationPermissionDenied,
+    );
     expect(scheduled, isEmpty);
   });
 
@@ -126,5 +139,123 @@ void main() {
     await service.cancelMedication(reminderId);
 
     expect(scheduled, isEmpty);
+  });
+  test('Erteleme doz alim onayini degistirmez', () async {
+    await scheduleDaily();
+
+    await service.snoozeMedication(
+      id: reminderId,
+      medicationName: 'Örnek İlaç A',
+    );
+
+    final taken = await DoseStorage.instance.loadTaken(
+      DateTime.now(),
+      refresh: true,
+    );
+
+    expect(taken.contains(1), isFalse);
+
+    expect(
+      scheduled.containsKey(NotificationService.snoozeReminderId(reminderId)),
+      isTrue,
+    );
+  });
+
+  test('Ayni doz birden fazla ertelenen bildirim olusturmaz', () async {
+    await scheduleDaily();
+
+    for (var i = 0; i < 3; i++) {
+      await service.snoozeMedication(
+        id: reminderId,
+        medicationName: 'Örnek İlaç A',
+      );
+    }
+
+    expect(
+      scheduled.keys,
+      unorderedEquals([
+        reminderId,
+        NotificationService.snoozeReminderId(reminderId),
+      ]),
+    );
+  });
+
+  test('Iptal edilen hatirlatma tekrar ertelenemez', () async {
+    await scheduleDaily();
+    await service.cancelMedication(reminderId);
+
+    await service.snoozeMedication(
+      id: reminderId,
+      medicationName: 'Örnek İlaç A',
+    );
+
+    expect(scheduled, isEmpty);
+  });
+
+  test('Gercek ilac adi bildirimde ve payload icinde bulunmaz', () async {
+    const medicationName = 'Gizli Ilac Adi';
+
+    await service.scheduleDailyMedication(
+      id: reminderId,
+      medicationName: medicationName,
+      hour: 8,
+      minute: 15,
+      isDemo: false,
+    );
+
+    await service.snoozeMedication(
+      id: reminderId,
+      medicationName: medicationName,
+      isDemo: false,
+    );
+
+    expect(scheduled.length, 2);
+
+    for (final request in scheduled.values) {
+      expect(request['title'], isNot(contains(medicationName)));
+      expect(request['body'], isNot(contains(medicationName)));
+      expect(request['payload'], isNot(contains(medicationName)));
+    }
+  });
+  test('Kapali hatirlatma otomatik olarak yeniden kurulmaz', () async {
+    final doses = [ReminderDose(id: 1, hour: 8, minute: 15, isActive: true)];
+
+    await service.syncUserReminders(userId: 'user1', doses: doses);
+
+    expect(scheduled.containsKey(reminderId), isTrue);
+
+    await service.setUserReminderEnabled(
+      userId: 'user1',
+      doseId: 1,
+      enabled: false,
+    );
+
+    await service.syncUserReminders(userId: 'user1', doses: doses);
+
+    expect(scheduled, isEmpty);
+  });
+
+  test('Yeniden acilan hatirlatma planlanir', () async {
+    final doses = [ReminderDose(id: 1, hour: 8, minute: 15, isActive: true)];
+
+    await service.setUserReminderEnabled(
+      userId: 'user1',
+      doseId: 1,
+      enabled: false,
+    );
+
+    await service.syncUserReminders(userId: 'user1', doses: doses);
+
+    expect(scheduled, isEmpty);
+
+    await service.setUserReminderEnabled(
+      userId: 'user1',
+      doseId: 1,
+      enabled: true,
+    );
+
+    await service.syncUserReminders(userId: 'user1', doses: doses);
+
+    expect(scheduled.keys, [reminderId]);
   });
 }
