@@ -47,6 +47,21 @@ jobs:
       - name: Kodu indir
         uses: actions/checkout@v4
 
+      # Supabase, migration'ın sürümünü dosya adındaki ilk alt çizgiye kadar olan
+      # rakamlardan alır (docs/19 §9). Aynı sürümü taşıyan iki dosya takip tablosuna
+      # birlikte kaydedilemez; bu yüzden veritabanı kurulmadan önce denetlenir.
+      - name: Migration sürüm numaraları tekil mi?
+        run: |
+          tekrar=$(ls supabase/migrations/*.sql | xargs -n1 basename | cut -d_ -f1 | LC_ALL=C sort | uniq -d)
+          if [ -n "$tekrar" ]; then
+            for s in $tekrar; do
+              echo "::error::Aynı sürüm numarasını ($s) taşıyan birden fazla migration var: $(ls supabase/migrations | grep "^${s}_" | tr '\n' ' ')"
+            done
+            echo "Her migration'ın dosya adındaki tarih öneki farklı olmalı (docs/19 §9, supabase/ci/README.md)."
+            exit 1
+          fi
+          echo "Sürüm numaraları tekil."
+
       - name: Supabase taklit katmanını kur
         run: psql -v ON_ERROR_STOP=1 -X -q -f supabase/ci/supabase_taklit.sql
 

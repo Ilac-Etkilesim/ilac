@@ -5,6 +5,7 @@ import 'package:ilac_yakinlik_takip/models/caregiver_link.dart';
 import 'package:ilac_yakinlik_takip/services/caregiver_management_service.dart';
 import 'package:ilac_yakinlik_takip/ui/caregiver_management_page.dart';
 import 'package:ilac_yakinlik_takip/ui/medication_app.dart';
+import 'package:ilac_yakinlik_takip/ui/patient_page.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import 'support/mock_pending_notifications.dart';
@@ -448,8 +449,19 @@ void main() {
       final appBarBtn = find.byKey(const Key('open_caregiver_management'));
       expect(tester.getSize(appBarBtn).height, greaterThanOrEqualTo(48.0));
 
+      // #89'dan sonra hasta ekranı uzun bir liste; düğme görünene kadar kaydır.
       final patientBtn =
           find.byKey(const Key('patient_manage_caregivers_button'));
+      await tester.scrollUntilVisible(
+        patientBtn,
+        300,
+        scrollable: find
+            .descendant(
+              of: find.byType(PatientPage),
+              matching: find.byType(Scrollable),
+            )
+            .first,
+      );
       expect(tester.getSize(patientBtn).height, greaterThanOrEqualTo(48.0));
 
       await tester.tap(appBarBtn);

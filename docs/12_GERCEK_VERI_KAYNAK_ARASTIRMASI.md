@@ -156,3 +156,15 @@ hasta klaritromisin içeren bir kutu okuttuğunda sonuç `same_ingredient` yerin
 `interaction_rules_kaynakli.sql` ve `interaction_rules_kaynakli_2.sql`, en son testler. Geçiş betiği
 yeni CSV'lerle sıfırdan yüklemeyle birebir aynı sonucu veriyor (yerelde karşılaştırıldı) ve tekrar
 çalıştırılabilir. Silinecek bir kayda #53/#63 dışından bir kural bağlıysa hiçbir şey değiştirmeden durur.
+
+**ilac-dev'e uygulandı (6 Aralık 2026, ekip onayıyla, SQL Editor):** üç dosya bu sırayla tek
+transaction'da çalıştırıldı.
+
+| Kontrol | Önce | Sonra |
+|---|---|---|
+| Etken madde (demo kayıtlar dahil) | 2.583 | 2.569 |
+| `[#53 K…]` kural satırı (K01–K10) | 0 | 18 |
+| `[#63 K…]` kural satırı (K11–K24) | 0 | 14 |
+
+K01–K24'ün her birinde en az bir kural var. `etken_madde_tek_bicim.sql`, `interaction_rules_kaynakli.sql`
+ve `interaction_rules_kaynakli_2.sql` testleri ilac-dev'de de geçti (rollback, veri bırakmaz).

@@ -7,8 +7,9 @@
 - `supabase/migrations/20261206_007_alert_events.sql` — migration
 - `supabase/tests/alert_events.sql` — senaryo testleri (kendi kurgusal verisiyle çalışır, sonda rollback)
 
-> **Durum: Henüz uygulanmadı — ekip onayı bekleniyor.** 007 `ilac-dev`'e uygulanmadı.
-> confirm_dose migration'ından (005; #93 birleşince 006) sonra uygulanır.
+> **Durum: 6 Aralık 2026'da `ilac-dev`'e uygulandı; test geçti.**
+> 007, ekip onayıyla SQL Editor'den, confirm_dose migration'ından (006) sonra uygulandı ve
+> takip tablosuna kaydedildi. Ayrıntı aşağıdaki "Sonuç tablosu"nda. Zamanlama (009) #72'de.
 
 ## Ne değişti?
 
@@ -70,11 +71,31 @@ select cron.schedule('onaylanmayan-doz-kontrolu', '*/15 * * * *',
 
 Görev 15 dakikada bir çalışırsa olay, bekleme süresi dolduktan sonra en geç 15 dakika içinde yazılır. Aynı doz tekrar yazılmadığı için görevin sık çalışması sorun değil.
 
-## ilac-dev'e uygulama (ekip onayından sonra)
+## ilac-dev'e uygulama
 
-1. confirm_dose migration'ının uygulandığını kontrol et.
+1. confirm_dose migration'ının (006) uygulandığını kontrol et:
+   `select to_regprocedure('public.confirm_dose(uuid,date)') is not null;` → `true`
 2. SQL Editor'de `20261206_007_alert_events.sql` dosyasının tamamını çalıştır.
-3. `supabase/tests/alert_events.sql` dosyasını çalıştır; sonda `OLAY KAYDI SENARYOLARI GEÇTİ` görünmeli (rollback, veri bırakmaz).
+3. Takip tablosuna kaydet (docs/19 §9'daki yöntemle aynı):
+   `insert into supabase_migrations.schema_migrations (version, name) values ('20261206', '007_alert_events');`
+4. `supabase/tests/alert_events.sql` dosyasını çalıştır; sonda `OLAY KAYDI SENARYOLARI GEÇTİ` görünmeli (rollback, veri bırakmaz).
+
+> **008 için not:** `20261206_008_device_tokens.sql` de `20261206` önekli. Takip tablosunda bu
+> sürüm 007'ye ait olduğu için 008 kaydedilirken farklı bir sürüm numarası gerekir.
+
+### Sonuç tablosu
+
+**Uygulama durumu:** Uygulandı; test geçti
+**Onay veren / tarih:** Ekip (grup mesajı) / 6 Aralık 2026
+**Uygulama tarihi:** 6 Aralık 2026
+**Uygulayan:** Ali (SQL Editor)
+
+| Adım | Beklenen | Sonuç | Not |
+|---|---|---|---|
+| Uygulama öncesi | 006 uygulanmış | Geçti | Takip tablosunda 001–006 kayıtlı; `confirm_dose` mevcut (Metehan, #64) |
+| 007 çalıştırıldı | Hatasız | Geçti | `alerts.event_key`, `trg_major_interaction_alerts`, `record_unconfirmed_dose_alerts()` mevcut; `authenticated` fonksiyonu çağıramıyor |
+| Takip tablosu | `('20261206', '007_alert_events')` | Eklendi | |
+| `alert_events.sql` | `OLAY KAYDI SENARYOLARI GEÇTİ` | Geçti | Rollback; test verisi kalmadı (test kullanıcısı ve ürünü 0) |
 
 **Geri alma:**
 ```sql
@@ -83,6 +104,7 @@ drop function if exists public.record_major_interaction_alerts();
 drop function if exists public.record_unconfirmed_dose_alerts(interval, timestamptz);
 drop index if exists public.alerts_caregiver_event_unique;
 alter table public.alerts drop column if exists event_key;
+delete from supabase_migrations.schema_migrations where version = '20261206' and name = '007_alert_events';
 ```
 
 ## Testler
