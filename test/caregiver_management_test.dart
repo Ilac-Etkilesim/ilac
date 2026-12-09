@@ -361,7 +361,7 @@ void main() {
         final expiresAt = simdi.add(const Duration(minutes: 10));
         final source = _FakeCaregiverManagementSource(
           inviteResponse: {
-            'code': 'YKN-1234',
+            'code': 'ABCD-2345',
             'expires_at': expiresAt.toUtc().toIso8601String(),
           },
         );
@@ -384,6 +384,9 @@ void main() {
         final sureKutusu = find.byKey(const Key('invite_expiry_text'));
         String sureMetni() => tester.widget<Text>(sureKutusu).data!;
 
+        final qr = find.byKey(const Key('invite_qr_image'));
+        final copy = find.byKey(const Key('copy_invite_button'));
+        expect(qr, findsOneWidget);
         expect(sureMetni(), startsWith('10 dakika geçerli'));
 
         // Saat ilerledi ama sayaç henüz tetiklenmedi: metin değişmez.
@@ -399,8 +402,14 @@ void main() {
         await tester.pump(const Duration(seconds: 30));
         expect(sureMetni(), startsWith('1 dakikadan az kaldı'));
 
-        simdi = expiresAt.add(const Duration(seconds: 1));
-        await tester.pump(const Duration(seconds: 30));
+        simdi = expiresAt.subtract(const Duration(milliseconds: 1));
+        await tester.pump(const Duration(milliseconds: 19999));
+        expect(qr, findsOneWidget);
+
+        simdi = expiresAt;
+        await tester.pump(const Duration(milliseconds: 1));
+        expect(qr, findsNothing);
+        expect(tester.widget<OutlinedButton>(copy).onPressed, isNull);
         expect(sureMetni(), startsWith('Süresi doldu'));
 
         // Süre dolduktan sonra metin sabit kalır.

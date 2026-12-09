@@ -3,6 +3,7 @@ import 'package:flutter/material.dart';
 import '../models/linked_patient.dart';
 import '../services/auth_service.dart';
 import '../services/caregiver_summary_service.dart';
+import 'caregiver_invite_button.dart';
 import 'medication_app.dart';
 
 /// Ekranın hangi veriyle çalıştığı (Issue #101).
@@ -231,6 +232,13 @@ class _CaregiverPageState extends State<CaregiverPage> {
             ),
           ],
           const SizedBox(height: 18),
+          // Davet okutma yalnızca oturum açıkken anlamlı: DEMO modunda sunucu
+          // yok, yükleme sürerken de liste zaten değişiyor.
+          if (_mode != CaregiverDataMode.demo &&
+              _mode != CaregiverDataMode.yukleniyor) ...[
+            CaregiverInviteButton(onConnected: _load),
+            const SizedBox(height: 16),
+          ],
           if (_mode == CaregiverDataMode.yukleniyor)
             const Padding(
               padding: EdgeInsets.symmetric(vertical: 8),

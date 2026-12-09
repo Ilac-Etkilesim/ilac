@@ -150,6 +150,7 @@ void main() {
       expect(find.textContaining('TEMSİLİ EKRAN'), findsOneWidget);
       expect(find.text('Örnek Profil 1'), findsOneWidget);
       expect(find.text('DEMO'), findsOneWidget);
+      expect(find.byKey(const Key('scan_caregiver_invite_button')), findsNothing);
       expect(find.textContaining('Örnek İlaç A'), findsOneWidget);
     });
   });
@@ -191,6 +192,7 @@ void main() {
         findsOneWidget,
       );
       expect(find.text('Örnek Profil 1'), findsNothing);
+      expect(find.byKey(const Key('scan_caregiver_invite_button')), findsOneWidget);
     });
 
     testWidgets('Hastanın o gün dozu yoksa ayrı metin çıkar', (tester) async {
