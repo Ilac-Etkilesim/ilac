@@ -1,20 +1,26 @@
 import 'package:flutter/material.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 import '../services/auth_service.dart';
+import '../services/password_reset_service.dart';
+import 'forgot_password_page.dart';
 import 'medication_app.dart';
 import 'register_page.dart';
 
 /// Kullanıcı giriş ekranı (Sprint 2 - Mobil Giriş).
 ///
 /// Test kullanıcılarının Supabase Auth ile oturum açmasını sağlar.
-/// Gerçek kayıt veya şifre sıfırlama bu kapsamda değildir.
+/// "Şifremi unuttum" ile e-postaya gelen kodla şifre yenilenebilir.
 class LoginPage extends StatefulWidget {
   const LoginPage({
     super.key,
     this.authService = const AuthService(),
+    this.passwordResetService,
   });
 
   final AuthService authService;
+
+  /// Testlerde sahte servis vermek için; verilmezse [authService] kullanılır.
+  final PasswordResetService? passwordResetService;
 
   @override
   State<LoginPage> createState() => _LoginPageState();
@@ -101,6 +107,30 @@ class _LoginPageState extends State<LoginPage> {
         });
       }
     }
+  }
+
+  /// Şifre sıfırlama ekranını açar. Başarılı dönüşte e-postayı doldurur ve
+  /// kullanıcıya yeni şifresiyle giriş yapabileceğini söyler.
+  Future<void> _openForgotPassword() async {
+    setState(() {
+      _errorMessage = null;
+      _infoMessage = null;
+    });
+    final email = await Navigator.of(context).push<String>(
+      MaterialPageRoute(
+        builder: (_) => ForgotPasswordPage(
+          service: widget.passwordResetService ??
+              PasswordResetService(authService: widget.authService),
+          initialEmail: _emailController.text,
+        ),
+      ),
+    );
+    if (!mounted || email == null) return;
+    _emailController.text = email;
+    _passwordController.clear();
+    // Kayıt akışıyla aynı desen: sonuç ekrandaki bilgi kutusunda gösterilir.
+    setState(() => _infoMessage =
+        'Şifreniz değiştirildi. Yeni şifrenizle giriş yapabilirsiniz.');
   }
 
   void _continueAsDemo() {
@@ -382,6 +412,21 @@ class _LoginPageState extends State<LoginPage> {
                                 }
                                 return null;
                               },
+                            ),
+                            Align(
+                              alignment: Alignment.centerRight,
+                              child: TextButton(
+                                key: const Key('login_forgot_password_button'),
+                                onPressed:
+                                    _isLoading ? null : _openForgotPassword,
+                                child: const Text(
+                                  'Şifremi unuttum',
+                                  style: TextStyle(
+                                    fontSize: 15,
+                                    fontWeight: FontWeight.w600,
+                                  ),
+                                ),
+                              ),
                             ),
                           ],
                         ),
