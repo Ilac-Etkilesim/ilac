@@ -15,6 +15,7 @@ class PatientMedication {
     this.ingredients = const <String>[],
     this.active = true,
     this.isDemo = false,
+    this.pharmacistNote,
   });
 
   /// `patient_medications.id` — `confirm_dose` bu değeri ister.
@@ -41,6 +42,10 @@ class PatientMedication {
 
   /// Katalog kaydı DEMO ise true. Arayüz bunu DEMO olarak etiketlemelidir.
   final bool isDemo;
+
+  /// Risk değerlendirmesi tamamlanamadığında kaydedilen eczacı uyarısı.
+  /// Uyarı yoksa null olabilir.
+  final String? pharmacistNote;
 
   /// Bildirim kimliği olarak kullanılacak **kararlı** tam sayı.
   ///
@@ -113,6 +118,7 @@ class PatientMedication {
       scheduledTime: time,
       active: json['active'] != false,
       isDemo: productMap?['is_demo'] == true,
+      pharmacistNote: json['pharmacist_note'] as String?,
     );
   }
 }
