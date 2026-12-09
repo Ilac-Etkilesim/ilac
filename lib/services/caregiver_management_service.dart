@@ -29,15 +29,29 @@ class SupabaseCaregiverManagementSource implements CaregiverManagementSource {
   /// `profiles` birleştirmesi RLS yüzünden adı boş getirirdi. Fonksiyon bütün
   /// durumları (active, pending, revoked) döndürür; burada yalnızca `active`
   /// tutulur.
+  ///
+  /// Beklenmeyen biçimde bir yanıt (liste olmayan sonuç, nesne olmayan satır,
+  /// `status` alanı eksik satır) [FormatException] fırlatır. Bunları sessizce
+  /// atlamak, ekranda yanlışlıkla "kimse bağlı değil" gösterebilirdi.
   @override
   Future<List<Map<String, dynamic>>> fetchLinkedCaregivers() async {
     final rows = await _client.rpc<dynamic>('list_my_caregivers');
-    if (rows is! List) return const [];
-    return rows
-        .whereType<Map>()
-        .map((r) => Map<String, dynamic>.from(r))
-        .where((r) => r['status'] == 'active')
-        .toList();
+    if (rows is! List) {
+      throw const FormatException('list_my_caregivers liste döndürmedi');
+    }
+    final active = <Map<String, dynamic>>[];
+    for (final raw in rows) {
+      if (raw is! Map) {
+        throw const FormatException('list_my_caregivers satırı nesne değil');
+      }
+      final row = Map<String, dynamic>.from(raw);
+      final status = row['status'];
+      if (status is! String) {
+        throw const FormatException('list_my_caregivers satırında status yok');
+      }
+      if (status == 'active') active.add(row);
+    }
+    return active;
   }
 
   @override
@@ -153,12 +167,22 @@ class CaregiverManagementService {
 
     try {
       final rows = await resolved.source!.fetchLinkedCaregivers();
-      final links = rows
-          .map(CaregiverLink.tryFromJson)
-          .whereType<CaregiverLink>()
-          .toList()
-        ..sort((a, b) => b.connectedAt.compareTo(a.connectedAt));
+      final links = <CaregiverLink>[];
+      for (final row in rows) {
+        final link = CaregiverLink.tryFromJson(row);
+        // Okunamayan tek bir satır bile listeyi eksik gösterir; izin ekranında
+        // eksik liste "bu kişi bağlı değil" anlamına geleceği için hata say.
+        if (link == null) {
+          debugPrint('Yakın satırı ayrıştırılamadı: $row');
+          return const CaregiverLinksResult.failed(unexpectedResponseMessage);
+        }
+        links.add(link);
+      }
+      links.sort((a, b) => b.connectedAt.compareTo(a.connectedAt));
       return CaregiverLinksResult.ok(links);
+    } on FormatException catch (e) {
+      debugPrint('Bağlı yakınlar yanıtı beklenmeyen biçimde: $e');
+      return const CaregiverLinksResult.failed(unexpectedResponseMessage);
     } catch (e) {
       debugPrint('Bağlı yakınlar yüklenemedi: $e');
       return CaregiverLinksResult.failed(mapLoadError(e));
@@ -213,6 +237,12 @@ class CaregiverManagementService {
       return RevokeLinkResult.failed(mapRevokeError(e));
     }
   }
+
+  /// Sunucu yanıtı okunamadığında gösterilir. "Bağlı yakın yok" demez.
+  static const unexpectedResponseMessage =
+      'Bağlı yakınlar listesi okunamadı; sunucudan beklenmeyen bir yanıt '
+      'geldi. Kimlerin bağlı olduğunu şu an doğrulayamıyoruz, lütfen yeniden '
+      'deneyiniz.';
 
   static bool _isNetworkError(String lower) =>
       lower.contains('socketexception') ||
@@ -280,6 +310,7 @@ class CaregiverManagementService {
 
   /// İzin iptali hatasını Türkçe metne çevirir.
   /// **Güvenlik kuralı:** Hiçbir hata mesajında "geri alındı" ifadesi geçmez.
+  /// Sonucu bilinmeyen durumda (ağ hatası) "değiştirilmedi" de denmez.
   @visibleForTesting
   static String mapRevokeError(Object error) {
     final lower = error.toString().toLowerCase();
@@ -291,9 +322,12 @@ class CaregiverManagementService {
       return 'Sunucu fonksiyonu henüz hazır değil; işlem tamamlanamadı ve '
           'yakının izni değiştirilmedi.';
     }
+    // Ağ hatasında sunucu işlemi tamamlamış ama yanıt kaybolmuş olabilir;
+    // iznin durumu bilinmiyor, bu yüzden "değiştirilmedi" de denmez.
     if (_isNetworkError(lower)) {
-      return 'Sunucuya bağlanılamadı; işlem tamamlanamadı ve yakının izni '
-          'hâlâ aktif. İnternet bağlantınızı kontrol edip yeniden deneyiniz.';
+      return 'Sunucudan yanıt alınamadı; iznin geri alınıp alınmadığını '
+          'doğrulayamadık. Listeyi yenileyip yakının hâlâ bağlı olup '
+          'olmadığını kontrol ediniz.';
     }
     if (_isAuthError(lower)) {
       return 'Oturum veya yetki hatası nedeniyle işlem tamamlanamadı; '

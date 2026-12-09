@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -29,11 +31,24 @@ class _FakeCaregiverManagementSource implements CaregiverManagementSource {
   int inviteCalls = 0;
   final List<String> revokedIds = [];
 
+  /// Doluysa bir sonraki liste isteği, satırların o anki kopyasını alıp bu
+  /// tamamlanana kadar bekler (yavaş ağda eski yanıt).
+  Completer<void>? holdNextFetch;
+
+  /// Sunucu izni geri aldı ama yanıt kayboldu: satır silinir, yine de hata.
+  bool revokeAppliedDespiteError = false;
+
   @override
   Future<List<Map<String, dynamic>>> fetchLinkedCaregivers() async {
     fetchCalls++;
     if (fetchError != null) throw fetchError!;
-    return List<Map<String, dynamic>>.from(rows);
+    final snapshot = List<Map<String, dynamic>>.from(rows);
+    final hold = holdNextFetch;
+    if (hold != null) {
+      holdNextFetch = null;
+      await hold.future;
+    }
+    return snapshot;
   }
 
   @override
@@ -45,7 +60,12 @@ class _FakeCaregiverManagementSource implements CaregiverManagementSource {
 
   @override
   Future<void> revokeCaregiverLink(CaregiverLink link) async {
-    if (revokeError != null) throw revokeError!;
+    if (revokeError != null) {
+      if (revokeAppliedDespiteError) {
+        rows.removeWhere((row) => row['id'] == link.id);
+      }
+      throw revokeError!;
+    }
     revokedIds.add(link.id);
     rows.removeWhere((row) => row['id'] == link.id);
   }
@@ -207,6 +227,39 @@ void main() {
           reason: 'Hata mesajı yanıltıcı olmamalı: ${res.error}',
         );
       }
+    });
+
+    test('ağ hatasında iznin durumu bilinmediği söylenir, "değiştirilmedi" denmez',
+        () {
+      final msg = CaregiverManagementService.mapRevokeError(
+          Exception('SocketException: Failed host lookup'));
+      expect(msg, contains('doğrulayamadık'));
+      expect(msg, isNot(contains('değiştirilmedi')));
+      expect(msg, isNot(contains('hâlâ aktif')));
+    });
+
+    test('okunamayan satır sessizce atlanmaz, liste hata döner', () async {
+      final service = CaregiverManagementService(
+        source: _FakeCaregiverManagementSource(initialRows: [
+          _linkRow('l1', name: 'Ayşe Demir'),
+          {'caregiver_id': 'c2', 'created_at': '2026-12-05T10:30:00Z'},
+        ]),
+      );
+      final res = await service.loadLinkedCaregivers();
+      expect(res.isFailed, isTrue);
+      expect(res.links, isEmpty);
+      expect(res.error, CaregiverManagementService.unexpectedResponseMessage);
+    });
+
+    test('kaynak beklenmeyen biçim bildirirse liste hata döner', () async {
+      final service = CaregiverManagementService(
+        source: _FakeCaregiverManagementSource(
+          fetchError: const FormatException('status yok'),
+        ),
+      );
+      final res = await service.loadLinkedCaregivers();
+      expect(res.isFailed, isTrue);
+      expect(res.error, CaregiverManagementService.unexpectedResponseMessage);
     });
 
     test('Supabase yapılandırılmamışken DEMO modu döner', () async {
@@ -390,6 +443,77 @@ void main() {
       },
     );
 
+    testWidgets(
+      'okunamayan yanıtta "Henüz bağlı bir yakınınız yok" gösterilmez',
+      (tester) async {
+        final source = _FakeCaregiverManagementSource(initialRows: [
+          {'caregiver_id': 'c2', 'created_at': '2026-12-05T10:30:00Z'},
+        ]);
+
+        await pumpPage(tester, source);
+
+        expect(find.byKey(const Key('caregiver_list_error')), findsOneWidget);
+        expect(find.text('Henüz bağlı bir yakınınız yok.'), findsNothing);
+      },
+    );
+
+    testWidgets(
+      'izin geri alındıktan sonra sonuçlanan eski yenileme yakını geri getirmez',
+      (tester) async {
+        final source = _FakeCaregiverManagementSource(
+          initialRows: [_linkRow('l1', name: 'Mehmet Öz')],
+        );
+        await pumpPage(tester, source);
+
+        // Onay penceresi açıkken bir yenileme başlar; yanıtı (l1 hâlâ
+        // listede) gecikiyor.
+        await tester.tap(find.byKey(const Key('revoke_link_l1')));
+        await tester.pumpAndSettle();
+        final hold = Completer<void>();
+        source.holdNextFetch = hold;
+        unawaited(tester
+            .state<RefreshIndicatorState>(find.byType(RefreshIndicator))
+            .show());
+        await tester.pump(const Duration(seconds: 1));
+        expect(source.fetchCalls, 2);
+
+        // İzin geri alma, eski yenilemeden önce sonuçlanıyor.
+        await tester.tap(find.byKey(const Key('revoke_confirm_button')));
+        await tester.pump(const Duration(milliseconds: 500));
+        expect(source.revokedIds, ['l1']);
+        expect(find.byKey(const Key('caregiver_link_l1')), findsNothing);
+
+        // Eski yanıt şimdi geliyor.
+        hold.complete();
+        await tester.pumpAndSettle();
+
+        expect(find.byKey(const Key('caregiver_link_l1')), findsNothing);
+      },
+    );
+
+    testWidgets(
+      'sunucu işlemi yapmış ama yanıt kaybolmuşsa yenilenen listede eski hata kalmaz',
+      (tester) async {
+        final source = _FakeCaregiverManagementSource(
+          initialRows: [_linkRow('l1', name: 'Mehmet Öz')],
+          revokeError: Exception('SocketException: Connection reset'),
+        )..revokeAppliedDespiteError = true;
+
+        await pumpPage(tester, source);
+
+        await tester.tap(find.byKey(const Key('revoke_link_l1')));
+        await tester.pumpAndSettle();
+        await tester.tap(find.byKey(const Key('revoke_confirm_button')));
+        await tester.pumpAndSettle();
+
+        // Hatadan sonra liste kendiliğinden yenilendi: yakın artık yok,
+        // ona ait hata kutusu da kalmadı.
+        expect(source.fetchCalls, 2);
+        expect(find.byKey(const Key('caregiver_link_l1')), findsNothing);
+        expect(find.byKey(const Key('revoke_error_banner')), findsNothing);
+      },
+    );
+
     testWidgets('davet oluşturma ağ hatasında hata gösterilir, sahte kod çıkmaz',
         (tester) async {
       final source = _FakeCaregiverManagementSource(
@@ -482,5 +606,22 @@ void main() {
 
     expect(find.byKey(const Key('caregiver_mgmt_demo_label')), findsOneWidget);
     expect(find.text('Örnek Yakın 1'), findsOneWidget);
+  });
+
+  testWidgets('DEMO modunda izin geri alma bildirimi DEMO etiketlidir',
+      (tester) async {
+    await tester.binding.setSurfaceSize(const Size(480, 1800));
+    addTearDown(() => tester.binding.setSurfaceSize(null));
+
+    await tester.pumpWidget(const MaterialApp(home: CaregiverManagementPage()));
+    await tester.pumpAndSettle();
+
+    await tester.tap(find.byKey(const Key('revoke_link_demo-link-1')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const Key('revoke_confirm_button')));
+    await tester.pump();
+
+    expect(find.textContaining('DEMO:'), findsOneWidget);
+    expect(find.text('Örnek Yakın 1 için izin geri alındı.'), findsNothing);
   });
 }

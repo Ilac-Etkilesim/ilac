@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
@@ -38,20 +40,39 @@ class _CaregiverManagementPageState extends State<CaregiverManagementPage> {
   String? _revokingLinkId;
   String? _revokeError;
 
+  /// [_revokeError]'un ait olduğu bağlantı. Yenilenen listede bu bağlantı
+  /// yoksa eski hata kutusu kaldırılır.
+  String? _revokeErrorLinkId;
+
+  /// Her liste isteğine artan bir sıra numarası verilir. Yalnızca en son
+  /// başlatılan isteğin sonucu ekrana yazılır; izin geri alındıktan sonra
+  /// sonuçlanan eski bir yenileme, kaldırılan yakını listeye geri getiremez.
+  int _loadSeq = 0;
+
+  /// Davet kodunun kalan süresini ekranda güncel tutar.
+  Timer? _expiryTicker;
+
   @override
   void initState() {
     super.initState();
     _loadLinks();
   }
 
+  @override
+  void dispose() {
+    _expiryTicker?.cancel();
+    super.dispose();
+  }
+
   Future<void> _loadLinks() async {
+    final seq = ++_loadSeq;
     setState(() {
       _loadingLinks = true;
       _linksError = null;
     });
 
     final result = await widget.service.loadLinkedCaregivers();
-    if (!mounted) return;
+    if (!mounted || seq != _loadSeq) return;
 
     setState(() {
       _loadingLinks = false;
@@ -60,7 +81,27 @@ class _CaregiverManagementPageState extends State<CaregiverManagementPage> {
       } else {
         _links = result.links;
         _isDemo = result.isDemo;
+        final errorLinkId = _revokeErrorLinkId;
+        if (errorLinkId != null &&
+            !result.links.any((link) => link.id == errorLinkId)) {
+          _revokeError = null;
+          _revokeErrorLinkId = null;
+        }
       }
+    });
+  }
+
+  void _startExpiryTicker() {
+    _expiryTicker?.cancel();
+    _expiryTicker = Timer.periodic(const Duration(seconds: 30), (timer) {
+      final invite = _activeInvite;
+      if (!mounted || invite == null) {
+        timer.cancel();
+        return;
+      }
+      setState(() {});
+      // Süresi dolduktan sonra metin artık değişmez.
+      if (!invite.expiresAt.isAfter(DateTime.now())) timer.cancel();
     });
   }
 
@@ -78,6 +119,7 @@ class _CaregiverManagementPageState extends State<CaregiverManagementPage> {
       if (result.isOk) {
         _activeInvite = result.invite;
         _isDemo = _isDemo || result.isDemo;
+        _startExpiryTicker();
       } else {
         _inviteError = result.error;
       }
@@ -135,18 +177,29 @@ class _CaregiverManagementPageState extends State<CaregiverManagementPage> {
     setState(() {
       _revokingLinkId = link.id;
       _revokeError = null;
+      _revokeErrorLinkId = null;
     });
 
     final result = await widget.service.revokeLink(link);
     if (!mounted) return;
 
     if (result.isOk) {
+      // Bu andan önce başlamış bir yenileme sonuçlanırsa yok sayılır.
+      _loadSeq++;
       setState(() {
         _revokingLinkId = null;
+        _loadingLinks = false;
         _links = _links.where((item) => item.id != link.id).toList();
       });
       ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(content: Text('${link.caregiverName} için izin geri alındı.')),
+        SnackBar(
+          content: Text(
+            result.isDemo
+                ? 'DEMO: ${link.caregiverName} için izin geri alma gösterildi. '
+                    'Temsili veri; gerçek bir hesapta değişiklik yapılmadı.'
+                : '${link.caregiverName} için izin geri alındı.',
+          ),
+        ),
       );
     } else {
       final errorMsg = result.error ??
@@ -154,10 +207,14 @@ class _CaregiverManagementPageState extends State<CaregiverManagementPage> {
       setState(() {
         _revokingLinkId = null;
         _revokeError = errorMsg;
+        _revokeErrorLinkId = link.id;
       });
       ScaffoldMessenger.of(context).showSnackBar(
         SnackBar(content: Text(errorMsg)),
       );
+      // Sunucunun gerçek durumunu göster: işlem sunucuda tamamlanmış ama
+      // yanıt kaybolmuş olabilir.
+      unawaited(_loadLinks());
     }
   }
 
