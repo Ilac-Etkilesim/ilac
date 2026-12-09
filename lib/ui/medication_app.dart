@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import '../core/gs1_parser.dart';
 import '../models/risk_result.dart';
 import '../services/auth_service.dart';
+import '../services/caregiver_management_service.dart';
 import '../services/caregiver_summary_service.dart';
 import '../services/catalog_service.dart';
 import '../services/device_registration.dart';
@@ -10,6 +11,7 @@ import '../services/medication_service.dart';
 import 'add_medication_sheet.dart';
 import '../services/risk_service.dart';
 import 'alert_history_page.dart';
+import 'caregiver_management_page.dart';
 import 'caregiver_page.dart';
 import 'login_page.dart';
 import 'patient_page.dart';
@@ -29,6 +31,7 @@ class MedicationApp extends StatelessWidget {
     this.catalogService = const CatalogService(),
     this.medicationService = const MedicationService(),
     this.riskService = const RiskService(),
+    this.caregiverManagementService = const CaregiverManagementService(),
     this.caregiverSummaryService = const CaregiverSummaryService(),
   });
 
@@ -38,6 +41,7 @@ class MedicationApp extends StatelessWidget {
   final CatalogService catalogService;
   final MedicationService medicationService;
   final RiskService riskService;
+  final CaregiverManagementService caregiverManagementService;
   final CaregiverSummaryService caregiverSummaryService;
 
   @override
@@ -54,6 +58,7 @@ class MedicationApp extends StatelessWidget {
                 catalogService: catalogService,
                 medicationService: medicationService,
                 riskService: riskService,
+                caregiverManagementService: caregiverManagementService,
                 caregiverSummaryService: caregiverSummaryService,
               )
             : (authService.isAuthenticated
@@ -62,6 +67,7 @@ class MedicationApp extends StatelessWidget {
                     catalogService: catalogService,
                     medicationService: medicationService,
                     riskService: riskService,
+                    caregiverManagementService: caregiverManagementService,
                     caregiverSummaryService: caregiverSummaryService,
                   )
                 : const LoginPage()));
@@ -106,6 +112,7 @@ class HomeShell extends StatefulWidget {
     this.catalogService = const CatalogService(),
     this.medicationService = const MedicationService(),
     this.riskService = const RiskService(),
+    this.caregiverManagementService = const CaregiverManagementService(),
     this.caregiverSummaryService = const CaregiverSummaryService(),
     this.deviceRegistration,
   });
@@ -115,6 +122,7 @@ class HomeShell extends StatefulWidget {
   final CatalogService catalogService;
   final MedicationService medicationService;
   final RiskService riskService;
+  final CaregiverManagementService caregiverManagementService;
   final CaregiverSummaryService caregiverSummaryService;
 
   /// Cihaz bildirim kaydı (Issue #74). Verilmezse varsayılan kurulur;
@@ -404,6 +412,19 @@ class _HomeShellState extends State<HomeShell> {
               ),
             ),
           IconButton(
+            key: const Key('open_caregiver_management'),
+            icon: const Icon(Icons.group_add_outlined),
+            tooltip: 'Yakın Yönetimi',
+            constraints: const BoxConstraints(minWidth: 48, minHeight: 48),
+            onPressed: () => Navigator.of(context).push(
+              MaterialPageRoute(
+                builder: (_) => CaregiverManagementPage(
+                  service: widget.caregiverManagementService,
+                ),
+              ),
+            ),
+          ),
+          IconButton(
             key: const Key('open_alert_history'),
             icon: const Icon(Icons.history_rounded),
             tooltip: 'Uyarı Geçmişi',
@@ -421,7 +442,10 @@ class _HomeShellState extends State<HomeShell> {
       body: IndexedStack(
         index: selectedIndex,
         children: [
-          PatientPage(medicationService: widget.medicationService),
+          PatientPage(
+            medicationService: widget.medicationService,
+            caregiverManagementService: widget.caregiverManagementService,
+          ),
           CaregiverPage(
             summaryService: widget.caregiverSummaryService,
             authService: widget.authService,
