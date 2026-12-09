@@ -227,6 +227,19 @@ class HangingRiskSource extends FakeRiskSource {
 }
 
 class HangingAddSource extends FakeAddSource {
+  // Tek saatli ekleme notsuz olduğunda tekli yoldan gider (016'dan beri
+  // uygulama not göndermiyor); iki yol da takılı kalmalı.
+  @override
+  Future<Map<String, dynamic>?> insertMedication({
+    required String patientId,
+    required String productGtin,
+    required String doseLabel,
+    required String scheduledTime,
+  }) {
+    eklemeSayisi++;
+    return Completer<Map<String, dynamic>?>().future;
+  }
+
   @override
   Future<List<Map<String, dynamic>>> insertMedications({
     required String patientId,

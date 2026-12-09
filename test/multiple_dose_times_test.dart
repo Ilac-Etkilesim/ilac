@@ -218,10 +218,10 @@ void main() {
       );
     });
 
-    testWidgets('Değerlendirilemeyen ilaç için eczacı notu kaydedilir', (
-      tester,
-    ) async {
-      final kaynak = FakeMultipleDoseSource();
+    testWidgets(
+      'Kalıcı notu uygulama göndermez, sunucu üretir (#131)',
+      (tester) async {
+        final kaynak = FakeMultipleDoseSource();
 
       final riskKaynak = FakeRiskSource(
         response: {
@@ -239,12 +239,7 @@ void main() {
 
       expect(kaynak.topluEklemeSayisi, 1);
 
-      expect(kaynak.kaydedilenEczaciNotu, contains('Eczacınıza danışın'));
-
-      expect(
-        kaynak.kaydedilenEczaciNotu,
-        contains('değerlendirmesi tamamlanamadı'),
-      );
+        expect(kaynak.kaydedilenEczaciNotu, isNull);
 
       expect(kaynak.kaydedilenSaatler, ['08:00', '14:00']);
     });

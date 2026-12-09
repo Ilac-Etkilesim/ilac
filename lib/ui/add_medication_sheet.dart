@@ -157,20 +157,6 @@ class _AddMedicationSheetState extends State<AddMedicationSheet> {
     });
   }
 
-  // Risk değerlendirmesi tamamlanamadığında kalıcı not.
-  String? _eczaciNotu(RiskResult risk) {
-    if (risk.status == RiskStatus.notEvaluated ||
-        risk.status == RiskStatus.queryFailed ||
-        risk.status == RiskStatus.demoOnly ||
-        risk.needsReview) {
-      return 'Etkileşim değerlendirmesi tamamlanamadı. '
-          'Eczacınıza danışın. Bu kayıt, ilacın güvenli '
-          'olduğu anlamına gelmez.';
-    }
-
-    return null;
-  }
-
   // Risk sonucuna göre kullanıcıya gösterilecek uyarılar.
   List<String> _riskUyarilari(RiskResult risk) {
     final uyarilar = <String>[];
@@ -364,10 +350,8 @@ class _AddMedicationSheetState extends State<AddMedicationSheet> {
       _islemMesaji = 'Ekleniyor...';
     });
 
-    // Risk değerlendirmesi tamamlanamadıysa
-    // eczacı uyarısı her doz kaydına eklenir.
-    final eczaciNotu = _eczaciNotu(risk);
-
+    // Kalıcı ilaç notunu (pharmacist_note) sunucu üretir (016, #131);
+    // uygulama not göndermez.
     // Bütün doz saatleri tek servis çağrısıyla gönderilir.
     // MedicationService toplu INSERT işlemini yönetir.
     MedicationOpResult sonuc;
@@ -377,7 +361,6 @@ class _AddMedicationSheetState extends State<AddMedicationSheet> {
             productGtin: widget.result.gtin,
             doseLabel: doz,
             scheduledTimes: secilenSaatler,
-            pharmacistNote: eczaciNotu,
             expiryDate: widget.expiryDate,
             lotNumber: widget.lotNumber,
           )
