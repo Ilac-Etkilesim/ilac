@@ -886,7 +886,7 @@ class _PatientPageState extends State<PatientPage> {
                         borderRadius: BorderRadius.circular(10),
                       ),
                       child: Text(
-                        'Eczacı uyarısı:\n${dose.pharmacistNote!}',
+                        'Etkileşim kontrolü notu:\n${dose.pharmacistNote!}',
                         style: const TextStyle(
                           fontSize: 13,
                           color: Color(0xFF92400E),

@@ -35,7 +35,7 @@ void main() {
         expect(find.text('Parol'), findsOneWidget);
 
         expect(
-          find.text('Eczacı uyarısı:\n$not'),
+          find.text('Etkileşim kontrolü notu:\n$not'),
           findsOneWidget,
         );
 
@@ -72,7 +72,7 @@ void main() {
         expect(find.text('Parol'), findsOneWidget);
 
         expect(
-          find.textContaining('Eczacı uyarısı:'),
+          find.textContaining('Etkileşim kontrolü notu:'),
           findsNothing,
         );
 
@@ -103,7 +103,7 @@ void main() {
         expect(find.text('Parol'), findsOneWidget);
 
         expect(
-          find.textContaining('Eczacı uyarısı:'),
+          find.textContaining('Etkileşim kontrolü notu:'),
           findsNothing,
         );
 
