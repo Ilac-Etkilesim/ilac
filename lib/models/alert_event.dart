@@ -15,6 +15,16 @@ enum AlertKind {
   unknown,
 }
 
+/// Sunucunun `kind` değerini modele çevirir.
+///
+/// Hem `alerts` satırları hem de FCM bildiriminin `data.kind` alanı aynı
+/// değerleri kullanır (docs/37), bu yüzden eşleme tek yerde tutulur.
+AlertKind alertKindFromServer(Object? kind) => switch (kind) {
+      'major_interaction' => AlertKind.majorInteraction,
+      'unconfirmed_dose' => AlertKind.unconfirmedDose,
+      _ => AlertKind.unknown,
+    };
+
 @immutable
 class AlertEvent {
   const AlertEvent({
@@ -62,11 +72,7 @@ class AlertEvent {
     final created = DateTime.tryParse('${json['created_at']}');
     if (id is! String || patientId is! String || created == null) return null;
 
-    final kind = switch (json['kind']) {
-      'major_interaction' => AlertKind.majorInteraction,
-      'unconfirmed_dose' => AlertKind.unconfirmedDose,
-      _ => AlertKind.unknown,
-    };
+    final kind = alertKindFromServer(json['kind']);
     final rawKey = json['event_key'];
     final eventKey =
         rawKey is String && rawKey.trim().isNotEmpty ? rawKey.trim() : null;
