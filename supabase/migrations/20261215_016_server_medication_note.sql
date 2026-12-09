@@ -29,7 +29,7 @@
 --     bu koşul olmasa 2. ve 3. satır kendi kardeşleriyle "aynı etken madde" notu alırdı.
 --     015'teki ciddi etkileşim olayı da aynı kuralı kullanıyor.
 --   * Not üretimi hata verirse ilaç ekleme engellenmez; satır "tamamlanamadı" notuyla
---     yazılır.
+--     yazılır ve hata WARNING olarak Postgres loguna düşer.
 --
 -- Mevcut satırlar değişmez: 016'dan önce istemcinin yazdığı notlar olduğu gibi kalır.
 -- ilac-dev'de yeniden hesaplamak ayrı bir karar ve ayrı bir betiktir (docs/39).
@@ -139,7 +139,9 @@ begin
   begin
     new.pharmacist_note := public.medication_note_for(new.patient_id, new.product_gtin);
   exception when others then
-    -- Not üretilemedi diye ilaç eklemesi engellenmez.
+    -- Not üretilemedi diye ilaç eklemesi engellenmez; hata loga düşer.
+    raise warning 'medication_note_for hata verdi (urun %): % %',
+      new.product_gtin, sqlstate, sqlerrm;
     new.pharmacist_note :=
       'DEMO · Etkileşim kontrolü tamamlanamadı. Eczacınıza danışın. '
       'Bu kayıt, ilacın güvenli olduğu anlamına gelmez.';

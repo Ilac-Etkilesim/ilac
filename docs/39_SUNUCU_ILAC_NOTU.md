@@ -35,13 +35,14 @@ Not, ilaç eklenirken (`patient_medications` INSERT) her satır için sunucuda h
 - İlk eşleşen durum yazılır; ciddi etkileşim aynı etken maddenin önüne geçer.
 - **Aynı ürünün satırları birbirine karşı denenmez.** Çoklu doz saatinde (#112) aynı INSERT'in önceki satırları tetikleyiciye görünür; bu kural olmasa 2. ve 3. satır kendi kardeşleriyle "aynı etken madde" notu alırdı. 015'teki ciddi etkileşim olayı da aynı kuralı kullanıyor. Sonucu: aynı ürün listeye ikinci kez ayrı bir satır olarak eklenirse kalıcı not çıkmaz; ekleme diyaloğu bunu yine "aynı etken madde" olarak gösterir.
 - Not 500 karakteri asla aşmaz (`left(..., 500)`); uzun ürün adları kırpılır.
-- Not üretimi hata verirse ilaç ekleme engellenmez; satır "tamamlanamadı" notuyla yazılır.
+- Not üretimi hata verirse ilaç ekleme engellenmez; satır "tamamlanamadı" notuyla yazılır ve hata `WARNING` olarak Postgres loguna düşer (Supabase → Logs → Postgres).
 - İstemcinin gönderdiği `pharmacist_note` yok sayılır. Eski APK'lar sütunu göndermeye devam edebilsin diye 012'deki INSERT yetkisi korundu. UPDATE yetkisi yine yok.
 - `medication_note_for()` ve tetikleyici fonksiyonu `public`, `anon` ve `authenticated`'a kapalı; yalnızca tetikleyici çalıştırır.
 
 ## Bilinen sınırlar
 
 - **Not ekleme anının fotoğrafıdır.** Sonradan listeye eklenen ya da pasife alınan ilaçlar eski satırların notunu değiştirmez. Örneğin A eklenirken listede B yoksa A'nın notu boş kalır; sonra B eklenince B'nin satırı ciddi etkileşim notunu alır.
+- **Notta tek ürün adı geçer.** Listede birden fazla üründe ciddi etkileşim varsa not, ada göre sıralanınca ilk gelen ürünü yazar. Bilgi kaybolmaz: yakına giden olay kaydı (007/015) her ürün çifti için ayrı yazılıyor, hasta da ekleme diyaloğunda sonucu görüyor.
 - **016'dan önceki satırlar değişmez.** O satırlarda istemcinin yazdığı notlar (sıradan ilaçlardaki "değerlendirme tamamlanamadı" dahil) olduğu gibi kalır. `ilac-dev`'de yeniden hesaplamak ayrı bir karar ve ayrı bir betik; istenirse `update ... set pharmacist_note = medication_note_for(patient_id, product_gtin)` ile, o anki listeye göre yapılabilir.
 - Ciddi etkileşimin yakına bildirilmesi bu notla değil, 007/015 olay kaydıyla oluyor. İkisi aynı kuralları kullanıyor.
 
@@ -63,6 +64,7 @@ Not, ilaç eklenirken (`patient_medications` INSERT) her satır için sunucuda h
 1. `20261215_016_server_medication_note.sql` SQL Editor'de çalıştırılır (tekrar çalıştırılabilir).
 2. Takip tablosu: `insert into supabase_migrations.schema_migrations (version, name) values ('20261215', '016_server_medication_note');`
 3. Kontrol: bir test hesabıyla kuralı olmayan bir ilaç eklenince notun boş, ciddi etkileşimli ikinci ilaçta notun dolu olduğu görülür.
+4. Eski APK (notu kendisi gönderen sürüm) ile de bir kez ilaç eklenir: ekleme başarılı olmalı ve kaydedilen not sunucunun notu olmalı. INSERT yetkisi bu yüzden korundu; SQL testinde de istemcinin gönderdiği not yok sayılarak satır ekleniyor (2b, 4c).
 
 ## Geri alma
 
