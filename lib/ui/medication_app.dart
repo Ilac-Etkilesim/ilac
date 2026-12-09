@@ -4,6 +4,8 @@ import '../models/risk_result.dart';
 import '../services/auth_service.dart';
 import '../services/caregiver_summary_service.dart';
 import '../services/catalog_service.dart';
+import '../services/device_registration.dart';
+import '../services/device_token_service.dart';
 import '../services/medication_service.dart';
 import 'add_medication_sheet.dart';
 import '../services/risk_service.dart';
@@ -105,6 +107,7 @@ class HomeShell extends StatefulWidget {
     this.medicationService = const MedicationService(),
     this.riskService = const RiskService(),
     this.caregiverSummaryService = const CaregiverSummaryService(),
+    this.deviceRegistration,
   });
 
   final bool isDemoMode;
@@ -114,12 +117,20 @@ class HomeShell extends StatefulWidget {
   final RiskService riskService;
   final CaregiverSummaryService caregiverSummaryService;
 
+  /// Cihaz bildirim kaydı (Issue #74). Verilmezse varsayılan kurulur;
+  /// varsayılan sağlayıcı altyapı kurulu olmadığı için kayıt denemez.
+  final DeviceRegistration? deviceRegistration;
+
   @override
   State<HomeShell> createState() => _HomeShellState();
 }
 
 class _HomeShellState extends State<HomeShell> {
   int selectedIndex = 0;
+
+  late final DeviceRegistration _deviceRegistration =
+      widget.deviceRegistration ?? DeviceRegistration();
+
   @override
   void initState() {
     super.initState();
@@ -128,6 +139,9 @@ class _HomeShellState extends State<HomeShell> {
     if (userId != null && !widget.isDemoMode) {
       NotificationService.instance
           .allowUserReminders(userId);
+
+      _registerDevice();
+      _deviceRegistration.listenTokenRefresh(_showDeviceTokenResult);
     }
 
     NotificationService.instance.selectedDoseId
@@ -136,6 +150,28 @@ class _HomeShellState extends State<HomeShell> {
     if (NotificationService.instance.selectedDoseId.value != null) {
       selectedIndex = 0;
     }
+  }
+
+  /// Girişte cihazı bildirim için kaydeder.
+  ///
+  /// Sonuç null ise kayıt bilinçli olarak atlanmıştır (bildirim altyapısı
+  /// kurulu değil); bu bir arıza değildir ve kullanıcıya söylenmez.
+  Future<void> _registerDevice() async {
+    final sonuc = await _deviceRegistration.registerCurrentDevice();
+    if (sonuc == null || !mounted) return;
+    _showDeviceTokenResult(sonuc);
+  }
+
+  /// Cihaz kaydı başarısızsa nedenini söyler.
+  ///
+  /// Kaydı yapılmamış cihaza bildirim gitmez; bunu sessizce geçmek
+  /// kullanıcıya bildirim alacağını düşündürürdü (docs/26).
+  void _showDeviceTokenResult(DeviceTokenResult sonuc) {
+    if (!mounted || sonuc.basarili) return;
+    final mesaj = sonuc.message;
+    if (mesaj == null) return;
+
+    ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(mesaj)));
   }
 
   void _onNotificationTap() {
@@ -154,6 +190,8 @@ class _HomeShellState extends State<HomeShell> {
   void dispose() {
     NotificationService.instance.selectedDoseId
         .removeListener(_onNotificationTap);
+
+    _deviceRegistration.dispose();
 
     super.dispose();
   }
@@ -281,9 +319,29 @@ class _HomeShellState extends State<HomeShell> {
         return;
       }
 
+      // Cihaz kaydı çıkıştan ÖNCE silinir: oturum kapandıktan sonra JWT
+      // düşer, RLS silmeyi reddeder ve kayıt sunucuda kalır. O durumda
+      // kullanıcı çıktıktan sonra bile bu cihaza bildirim gitmeye devam
+      // eder (docs/26). Silme başarısız olursa çıkış yine de yapılır —
+      // oturumu açık bırakmak daha kötü olurdu — ama kullanıcıya söylenir.
+      final cihazSilme = await _deviceRegistration.removeCurrentDevice();
+
+      if (!mounted) return;
+
       await widget.authService.signOut();
 
       if (!mounted) return;
+
+      if (cihazSilme != null && !cihazSilme.basarili) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(
+            content: Text(
+              'Çıkış yapıldı, ancak bu cihazın bildirim kaydı sunucudan '
+              'silinemedi. Bu cihaza bildirim gelmeye devam edebilir.',
+            ),
+          ),
+        );
+      }
 
       if (widget.authService.isAuthenticated) {
         if (userId != null) {
