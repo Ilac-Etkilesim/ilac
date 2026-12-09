@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import '../core/gs1_parser.dart';
 import '../models/risk_result.dart';
 import '../services/auth_service.dart';
+import '../services/caregiver_summary_service.dart';
 import '../services/catalog_service.dart';
 import '../services/medication_service.dart';
 import 'add_medication_sheet.dart';
@@ -26,6 +27,7 @@ class MedicationApp extends StatelessWidget {
     this.catalogService = const CatalogService(),
     this.medicationService = const MedicationService(),
     this.riskService = const RiskService(),
+    this.caregiverSummaryService = const CaregiverSummaryService(),
   });
 
   /// Test veya özel durumlar için başlangıç ekranı override'ı.
@@ -34,6 +36,7 @@ class MedicationApp extends StatelessWidget {
   final CatalogService catalogService;
   final MedicationService medicationService;
   final RiskService riskService;
+  final CaregiverSummaryService caregiverSummaryService;
 
   @override
   Widget build(BuildContext context) {
@@ -50,15 +53,17 @@ class MedicationApp extends StatelessWidget {
                 catalogService: catalogService,
                 medicationService: medicationService,
                 riskService: riskService,
+                caregiverSummaryService: caregiverSummaryService,
               )
             : (authService.isAuthenticated
-                  ? HomeShell(
-                      isDemoMode: false,
-                      catalogService: catalogService,
-                      medicationService: medicationService,
-                      riskService: riskService,
-                    )
-                  : const LoginPage()));
+                ? HomeShell(
+                    isDemoMode: false,
+                    catalogService: catalogService,
+                    medicationService: medicationService,
+                    riskService: riskService,
+                    caregiverSummaryService: caregiverSummaryService,
+                  )
+                : const LoginPage()));
 
     return MaterialApp(
       debugShowCheckedModeBanner: false,
@@ -103,6 +108,7 @@ class HomeShell extends StatefulWidget {
     this.catalogService = const CatalogService(),
     this.medicationService = const MedicationService(),
     this.riskService = const RiskService(),
+    this.caregiverSummaryService = const CaregiverSummaryService(),
   });
 
   final bool isDemoMode;
@@ -110,6 +116,7 @@ class HomeShell extends StatefulWidget {
   final CatalogService catalogService;
   final MedicationService medicationService;
   final RiskService riskService;
+  final CaregiverSummaryService caregiverSummaryService;
 
   @override
   State<HomeShell> createState() => _HomeShellState();
@@ -216,6 +223,7 @@ class _HomeShellState extends State<HomeShell> {
       expiryDate: scanResult?.expiryDate,
       lotNumber: scanResult?.lotNumber,
       medicationService: widget.medicationService,
+      riskService: widget.riskService,
     );
     if (!mounted || eklendi != true) return;
 
@@ -363,7 +371,10 @@ class _HomeShellState extends State<HomeShell> {
         index: selectedIndex,
         children: [
           PatientPage(medicationService: widget.medicationService),
-          const CaregiverPage(),
+          CaregiverPage(
+            summaryService: widget.caregiverSummaryService,
+            authService: widget.authService,
+          ),
         ],
       ),
       floatingActionButtonLocation: FloatingActionButtonLocation.centerFloat,

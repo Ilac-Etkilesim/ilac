@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:ilac_yakinlik_takip/services/catalog_service.dart';
@@ -216,7 +218,87 @@ Future<void> ilaciEkle(WidgetTester tester) async {
   await riskOnayla(tester);
 }
 
+class HangingRiskSource extends FakeRiskSource {
+  @override
+  Future<Map<String, dynamic>?> checkDrugRisk(String gtin) {
+    sorguSayisi++;
+    return Completer<Map<String, dynamic>?>().future;
+  }
+}
+
+class HangingAddSource extends FakeAddSource {
+  @override
+  Future<List<Map<String, dynamic>>> insertMedications({
+    required String patientId,
+    required String productGtin,
+    required String doseLabel,
+    required List<String> scheduledTimes,
+    String? pharmacistNote,
+    DateTime? expiryDate,
+    String? lotNumber,
+  }) {
+    eklemeSayisi++;
+    return Completer<List<Map<String, dynamic>>>().future;
+  }
+}
+
 void main() {
+  group('Listeme ekle - timeout', () {
+    testWidgets('Risk timeout unlocks form', (tester) async {
+      final kaynak = FakeAddSource();
+      final riskKaynak = HangingRiskSource();
+
+      await sayfayiAc(
+        tester,
+        service: MedicationService(
+          source: kaynak,
+          patientId: 'h-1',
+        ),
+        riskSource: riskKaynak,
+      );
+
+      await riskKontrolunuBaslat(tester);
+      await tester.pump(const Duration(seconds: 16));
+      await tester.pumpAndSettle();
+
+      final dugme = tester.widget<ElevatedButton>(
+        find.byKey(const Key('add_medication_submit_button')),
+      );
+
+      expect(dugme.onPressed, isNotNull);
+      expect(riskKaynak.sorguSayisi, 1);
+      expect(kaynak.eklemeSayisi, 0);
+      expect(find.byType(AlertDialog), findsNothing);
+    });
+
+    testWidgets('Insert timeout closes form without success',
+        (tester) async {
+      final kaynak = HangingAddSource();
+
+      await sayfayiAc(
+        tester,
+        service: MedicationService(
+          source: kaynak,
+          patientId: 'h-1',
+        ),
+      );
+
+      await riskKontrolunuBaslat(tester);
+      await riskOnayla(tester);
+      await tester.pump(const Duration(seconds: 31));
+      await tester.pumpAndSettle();
+
+      expect(kaynak.eklemeSayisi, 1);
+      expect(
+        find.byKey(const Key('add_medication_submit_button')),
+        findsNothing,
+      );
+      expect(find.byType(SnackBar), findsOneWidget);
+      expect(find.text('Ilac listenize eklendi.'), findsNothing);
+    });
+  });
+
+
     group('Issue #76 - SKT ve lot kayit testleri', () {
     testWidgets('SKT ve lot birlikte kaydedilir', (tester) async {
       final kaynak = FakeAddSource();

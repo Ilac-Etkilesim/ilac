@@ -47,6 +47,21 @@ jobs:
       - name: Kodu indir
         uses: actions/checkout@v4
 
+      # Supabase, migration'ın sürümünü dosya adındaki ilk alt çizgiye kadar olan
+      # rakamlardan alır (docs/19 §9). Aynı sürümü taşıyan iki dosya takip tablosuna
+      # birlikte kaydedilemez; bu yüzden veritabanı kurulmadan önce denetlenir.
+      - name: Migration sürüm numaraları tekil mi?
+        run: |
+          tekrar=$(ls supabase/migrations/*.sql | xargs -n1 basename | cut -d_ -f1 | LC_ALL=C sort | uniq -d)
+          if [ -n "$tekrar" ]; then
+            for s in $tekrar; do
+              echo "::error::Aynı sürüm numarasını ($s) taşıyan birden fazla migration var: $(ls supabase/migrations | grep "^${s}_" | tr '\n' ' ')"
+            done
+            echo "Her migration'ın dosya adındaki tarih öneki farklı olmalı (docs/19 §9, supabase/ci/README.md)."
+            exit 1
+          fi
+          echo "Sürüm numaraları tekil."
+
       - name: Supabase taklit katmanını kur
         run: psql -v ON_ERROR_STOP=1 -X -q -f supabase/ci/supabase_taklit.sql
 
@@ -74,5 +89,28 @@ jobs:
           for f in $(ls supabase/tests/*.sql | LC_ALL=C sort); do
             echo "::group::Test: $f"
             psql -v ON_ERROR_STOP=1 -X -q -f "$f"
+            echo "::endgroup::"
+          done
+
+  # Edge Function'lar (supabase/functions/<ad>/) TypeScript'tir ve Deno ile çalışır.
+  # Bu iş yalnızca biçim, lint, tür denetimi ve birim testlerini çalıştırır; testler
+  # sahte fetch kullanır: Google'a, Firebase'e ya da Supabase'e BAĞLANILMAZ,
+  # hiçbir anahtar kullanılmaz.
+  edge-function-tests:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Kodu indir
+        uses: actions/checkout@v4
+
+      - name: Deno kur
+        uses: denoland/setup-deno@v2
+        with:
+          deno-version: v2.x
+
+      - name: Biçim, lint, tür denetimi ve birim testleri
+        run: |
+          for d in supabase/functions/*/; do
+            echo "::group::Edge Function: $d"
+            (cd "$d" && deno fmt --check && deno lint && deno check index.ts && deno test --permit-no-files)
             echo "::endgroup::"
           done

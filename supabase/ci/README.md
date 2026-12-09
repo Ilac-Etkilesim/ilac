@@ -33,6 +33,7 @@ Migration'lar ve testler, düz PostgreSQL'de olmayan bazı Supabase parçaların
 | `auth.users` tablosu | Yalnızca `id`, `email`, `raw_user_meta_data`, `created_at` sütunları | `profiles` tablosu buna bağlı; testler buraya test kullanıcısı ekliyor; 003 migration'ının trigger'ı `email` ve `raw_user_meta_data` okuyor |
 | `auth.uid()` | `request.jwt.claims` ayarındaki `sub` alanını döndüren fonksiyon | RLS politikaları "giriş yapan kullanıcı kim?" sorusunu bununla soruyor; testler bu ayarı `set_config` ile kendileri veriyor |
 | `public` şemasındaki varsayılan yetkiler | Yeni tablo/fonksiyon/sequence'lara `anon`, `authenticated`, `service_role` için otomatik yetki | Supabase'te yeni bir tablo bu rollere **açık** başlar; migration'lar bu yüzden `revoke` yazıyor. Taklit etmezsek, unutulmuş bir `revoke` CI'da fark edilmez |
+| `pg_cron` uzantısı (`cron` şeması) | `cron.job` tablosu ve `cron.schedule` / `cron.unschedule` fonksiyonları; aynı adla yeniden zamanlama kaydı günceller, `anon`/`authenticated`'a şema yetkisi yok | 009 migration'ı (#72) onaylanmayan doz kontrolünü pg_cron ile zamanlıyor; uzantı yoksa hata verir. Test görev kaydının varlığını, tekilliğini ve istemcinin erişemediğini doğruluyor. **Taklit görevi çalıştırmaz** (arka plan işçisi ve `cron.job_run_details` yok) |
 
 Son satır önemli: Taklit katmanında varsayılan yetkiler olmadan denendiğinde, 002'den
 `revoke all on public.product_ingredients ...` satırı silinse bile bütün testler **yeşil** kalıyordu.
@@ -100,3 +101,45 @@ zorunlu kontrol yapılırsa, `supabase/`'e dokunmayan PR'larda bu kontrol hiç �
 GitHub onu sonsuza kadar bekler ve merge kilitlenir. Bu yüzden şimdilik zorunlu değil;
 kırmızıysa PR'ı inceleyen kişi görür. Zorunlu yapılmak istenirse workflow'daki `paths`
 filtresi kaldırılıp her PR'da çalıştırılmalı (iş kısa sürüyor).
+
+## Migration sürüm numarası denetimi
+
+Supabase, bir migration'ın **sürümünü** dosya adındaki ilk alt çizgiye kadar olan rakamlardan
+alır: `20261207_008_device_tokens.sql` → `20261207` (docs/19 §9). Uygulanan migration'lar
+`supabase_migrations.schema_migrations` tablosuna bu sürümle kaydedilir ve sürüm orada tekil
+olmak zorundadır. Aynı tarih önekiyle iki dosya olursa ikincisi kaydedilemez; Supabase'in GitHub
+entegrasyonu ileride bağlanırsa da ikincisini "zaten uygulanmış" sayabilir.
+
+Workflow'un ilk adımı ("Migration sürüm numaraları tekil mi?") bunu veritabanını kurmadan önce
+denetler; aynı öneki taşıyan iki dosya varsa iş hangi dosyalar olduğunu yazarak kırmızı olur.
+
+Yeni migration eklerken önek, `supabase/migrations/` altındaki **en büyük önekten büyük** ve
+**daha önce kullanılmamış** olmalı. Açık başka bir PR aynı öneki almışsa, hangisi sonra
+birleşirse onun dosyası yeniden adlandırılır (henüz ilac-dev'e uygulanmadıysa).
+
+> Bu denetim, `20261206_008_device_tokens.sql` ile `20261206_007_alert_events.sql` aynı
+> `20261206` sürümünü taşıdığı için eklendi; 008, 007 ilac-dev'e kaydedildikten sonra
+> `20261207_008_device_tokens.sql` olarak yeniden adlandırıldı.
+
+## Edge Function testleri (`edge-function-tests`, Issue #73)
+
+`supabase/functions/<ad>/` altındaki Edge Function'lar TypeScript'tir ve Supabase'te Deno ile çalışır.
+Aynı workflow'daki ikinci iş, her fonksiyon klasöründe sırayla şunları çalıştırır:
+
+| Komut | Ne denetler? |
+|---|---|
+| `deno fmt --check` | Biçim (klasördeki `deno.json`: satır genişliği 100) |
+| `deno lint` | Deno'nun önerilen kuralları |
+| `deno check index.ts` | Tür denetimi |
+| `deno test --permit-no-files` | Birim testleri (`*_test.ts`) |
+
+Testler sahte `fetch` kullanır: **Google'a, Firebase'e ya da Supabase'e bağlanılmaz, hiçbir anahtar kullanılmaz.**
+Testlerde imzalama için gereken RSA anahtarı her çalıştırmada bellekte yeniden üretilir ve hiçbir yere yazılmaz.
+Yeşil iş, fonksiyonun canlı ortamda çalıştığını kanıtlamaz; canlı doğrulama `docs/37`'deki adımlarla yapılır.
+
+Yerelde (Deno 2 kuruluysa):
+
+```bash
+cd supabase/functions/send-alert-push
+deno fmt --check && deno lint && deno check index.ts && deno test
+```
