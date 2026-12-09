@@ -1,4 +1,4 @@
--- 015 — Ciddi etkileşim olayı: hasta + ürün çifti başına tek kayıt (#62 çoklu doz, #112)
+-- 015 — Ciddi etkileşim olayı: hasta + ürün çifti için günde tek kayıt (#62 çoklu doz, #112)
 --
 -- Neden?
 --   007'deki record_major_interaction_alerts() olayı İLAÇ SATIRI çifti başına yazıyordu:
@@ -12,30 +12,40 @@
 --      maddesi arasında major kural olan bir ürün kendisiyle olay üretebilirdi.
 --
 -- Ne değişti? (yalnız bu fonksiyon; tetikleyici trg_major_interaction_alerts aynen kalır)
---   * Anahtar hasta + ürün çifti:
---       major_interaction:<hasta id>:<küçük GTIN>:<büyük GTIN>
+--   * Anahtar hasta + ürün çifti + ekleme günü:
+--       major_interaction:<hasta id>:<küçük GTIN>:<büyük GTIN>:<gün>
+--     Gün YYYY-MM-DD (to_char ile; DateStyle ayarından bağımsız), Türkiye günü:
+--     (now() at time zone 'Europe/Istanbul')::date. Diğer fonksiyonlardaki
+--     (record_unconfirmed_dose_alerts, confirm_dose) gün tanımıyla aynı.
 --   * Aynı ürünün satırları birbirine karşı denenmez: diger.product_gtin <> new.product_gtin
---   * distinct on (cl.caregiver_id, diger.product_gtin): bir çalıştırmada new.patient_id ve
---     new.product_gtin sabit olduğundan anahtarı yalnız diger.product_gtin belirler; böylece
---     tek bir INSERT aynı (yakın, anahtar) çiftini iki kez önermez ve ON CONFLICT "cannot
---     affect row a second time" hatası vermez.
+--   * distinct on (cl.caregiver_id, diger.product_gtin): bir çalıştırmada new.patient_id,
+--     new.product_gtin ve gün (now() transaction boyunca sabit) aynı olduğundan anahtarı
+--     yalnız diger.product_gtin belirler; böylece tek bir INSERT aynı (yakın, anahtar)
+--     çiftini iki kez önermez ve ON CONFLICT "cannot affect row a second time" hatası vermez.
 --   * Eşleşme kuralları değişmedi (check_drug_risk() ile aynı): ürünlerin bütün etken
 --     maddeleri, yalnız is_verified ve demo olmayan kurallar, şiddet yalnız 'major', demo
 --     ürünler hariç, yalnız aktif yakın bağlantıları; metin DEMO etiketli ve aynı.
 --
--- Davranış değişikliği (ekip onayı gerekiyor):
---   Eskiden bir ürün pasif yapılıp listeye YENİ bir satır olarak yeniden eklenince aynı çift
---   için yeni olay yazılıyordu. Artık yazılmaz: yakına aynı hasta için aynı ürün çifti bir kez
---   bildirilir. (Pasif satırı yeniden etkin yapmak zaten 007'de de tekrar yazmıyordu.)
+-- Davranış (ekip kararı, #128 incelemesi):
+--   Yakına aynı hasta için aynı ürün çifti GÜNDE (Türkiye günü) bir kez bildirilir.
+--   * Çok dozlu ekleme tek INSERT olduğu için hep aynı gündedir → yine tek olay.
+--   * Aynı gün içinde silip yeniden ekleme gürültüsü tek olayda birleşir.
+--   * Ürün başka bir gün yeniden eklenirse (yeni satır) olay yeniden yazılır.
+--   * Sonuç: pasif satırın yeniden etkin yapılması (active false → true) DAHA SONRAKİ bir
+--     günde olursa da olay yeniden yazılır. 007'de satır çifti anahtarı aynı kaldığı için
+--     yeniden etkinleştirme hiç tekrar yazmıyordu; bu fark kararın bilinen parçasıdır.
+--     Aynı gün içinde yeniden etkinleştirme tekrar yazmaz.
 --
 -- Bilinen sınır (eski satırlar):
 --   Bu migration'dan önce yazılmış olaylar eski satır çifti anahtarlarını korur, yeniden
 --   yazılmaz. Bu yüzden 015'ten önce olay yazılmış bir çift için, sonradan bir satır eklenir
---   ya da pasif satır yeniden etkin yapılırsa yeni anahtarla BİR KEZ daha olay yazılabilir.
+--   ya da pasif satır yeniden etkin yapılırsa, eski olayla AYNI gün içinde bile olsa yeni
+--   anahtarla bir kez daha olay yazılabilir.
 --
 -- event_key'i ayrıştıran yer yok: Flutter (lib/services/alert_service.dart) anahtarı yalnız
 -- hasta + event_key eşitliğiyle tekilleştirmek için kullanır; 014 (alert_deliveries) ve
 -- send-alert-push anahtara bakmaz. unconfirmed_dose anahtarı değişmedi.
+-- Gün eklenen anın günüdür; olay satırının created_at'i de aynı transaction'dan gelir.
 --
 -- Tekrar çalıştırılabilir (create or replace). Önkoşul: 007 uygulanmış olmalı.
 -- Olay sözleşmesi ve geri alma: docs/27_SUNUCU_OLAY_KAYDI.md
@@ -67,6 +77,7 @@ begin
     'major_interaction:' || new.patient_id::text
       || ':' || least(new.product_gtin, diger.product_gtin)
       || ':' || greatest(new.product_gtin, diger.product_gtin)
+      || ':' || to_char((now() at time zone 'Europe/Istanbul')::date, 'YYYY-MM-DD')
   from public.products p_yeni
   join public.product_ingredients pi_yeni on pi_yeni.product_gtin = p_yeni.gtin
   join public.patient_medications diger

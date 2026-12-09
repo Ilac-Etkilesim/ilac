@@ -35,7 +35,7 @@ Her olay, hastanın **aktif** bağlantılı her yakını için ayrı bir satırd
 | `created_at` | Olayın yazıldığı an |
 
 `event_key` biçimi:
-- `major_interaction:<küçük ilaç satırı id>:<büyük ilaç satırı id>` — iki `patient_medications.id` (007). **015 uygulanınca** `major_interaction:<hasta id>:<küçük GTIN>:<büyük GTIN>` olur; bkz. aşağıdaki "015" bölümü.
+- `major_interaction:<küçük ilaç satırı id>:<büyük ilaç satırı id>` — iki `patient_medications.id` (007). **015 uygulanınca** `major_interaction:<hasta id>:<küçük GTIN>:<büyük GTIN>:<gün>` olur (gün `YYYY-MM-DD`, Türkiye saati); bkz. aşağıdaki "015" bölümü.
 - `unconfirmed_dose:<ilaç satırı id>:<gün>` — gün `YYYY-MM-DD`, Türkiye saati
 
 Örnek metinler:
@@ -55,7 +55,7 @@ Ekipçe onaylanması gerekenler **kalın**.
 - **Yalnız `major` kurallar olay üretir.** Kural `is_verified = true` ve `is_demo = false` olmalı (check_drug_risk() ile aynı). Demo ürünler hariç. `moderate` ve `minor` olay üretmez.
 - **Varsayılan bekleme süresi 60 dakika.** Zamanlanmış görev farklı bir değer verebilir: `record_unconfirmed_dose_alerts(interval '30 minutes')`.
 - **`skipped` onay sayılmaz.** Hasta "İçtim" demediyse doz onaylanmamış kabul edilir; metin yine "alımı onaylanmadı" çizgisinde kalır.
-- Aynı ilaç çifti için olay bir kez yazılır. İlaç pasif yapılıp yeniden etkinleştirilince tekrar yazılmaz. Aynı ilaç listeye yeni bir satır olarak yeniden eklenirse yeni olay yazılır (007; **015 ile bu değişir**, aşağıya bakın).
+- Aynı ilaç çifti için olay bir kez yazılır. İlaç pasif yapılıp yeniden etkinleştirilince tekrar yazılmaz. Aynı ilaç listeye yeni bir satır olarak yeniden eklenirse yeni olay yazılır (007; **015 ile olay ürün çifti için günde bir kez yazılır**, başka gün yeniden etkinleştirme de yeniden yazar; aşağıya bakın).
 - İlaç, planlanan saatten sonra eklendiyse o günün dozu sayılmaz.
 - Son tarihi gece yarısını geçen doz (ör. 23:30 dozu, 60 dk bekleme) ertesi gün yakalanır. Daha eski günlere geri dönülmez: kontrol bir gün hiç çalışmadıysa o günün olayları sonradan yazılmaz.
 - Olay yazıldıktan sonra yakının izni geri alınırsa olay silinmez, ama `alerts_read` (`can_view_patient`) nedeniyle yakın artık göremez (docs/10).
@@ -117,7 +117,7 @@ delete from supabase_migrations.schema_migrations where version = '20261206' and
 | 2a–2h | Bekleme süresi dolmadan olay yok, eski günlere dönülmüyor · onay yok ve `skipped` için olay, `taken` için yok · sonradan eklenen ve pasif ilaç sayılmıyor · ikinci çalıştırma tekrar yazmıyor · metin · gece yarısı · bekleme süresi parametresi · negatif süre reddediliyor |
 | 3a–3c | İstemci kontrol fonksiyonunu çağıramıyor ve `alerts`'e yazamıyor · yakın yalnız kendine yazılanları görüyor, iptal edilmiş ve ilgisiz kullanıcı hiçbirini görmüyor |
 
-## 015 — Ciddi etkileşim olayı: ürün çifti başına tek kayıt (#62 çoklu doz, #112)
+## 015 — Ciddi etkileşim olayı: ürün çifti için günde tek kayıt (#62 çoklu doz, #112)
 
 **Dosyalar:**
 - `supabase/migrations/20261214_015_major_interaction_product_pair.sql` — yalnız `record_major_interaction_alerts()` fonksiyonunu yeniden tanımlar (`create or replace`, tekrar çalıştırılabilir); tetikleyici aynen kalır
@@ -134,21 +134,33 @@ delete from supabase_migrations.schema_migrations where version = '20261206' and
 
 ### Yeni anahtar
 
-`major_interaction:<hasta id>:<küçük GTIN>:<büyük GTIN>`
+`major_interaction:<hasta id>:<küçük GTIN>:<büyük GTIN>:<gün>`
+
+- Gün, olayın yazıldığı anın Türkiye günüdür: `(now() at time zone 'Europe/Istanbul')::date`, `YYYY-MM-DD` biçiminde (`to_char` ile; DateStyle ayarından bağımsız). `record_unconfirmed_dose_alerts()` ve `confirm_dose()` ile aynı gün tanımı.
 
 - Aynı ürünün satırları birbirine karşı denenmez (`diger.product_gtin <> new.product_gtin`).
-- `distinct on (caregiver_id, diger.product_gtin)`: bir çalıştırmada hasta ve yeni ürün sabit olduğundan anahtarı yalnız diğer ürün belirler; tek INSERT aynı anahtarı aynı yakına iki kez önermez.
+- `distinct on (caregiver_id, diger.product_gtin)`: bir çalıştırmada hasta, yeni ürün ve gün sabit olduğundan anahtarı yalnız diğer ürün belirler; tek INSERT aynı anahtarı aynı yakına iki kez önermez.
 - Eşleşme kuralları değişmedi: doğrulanmış, demo olmayan, şiddeti `major` kural; demo ürün hariç; yalnız aktif yakın bağlantıları; metin aynı (DEMO etiketli).
 - `unconfirmed_dose` anahtarı değişmedi.
 - Anahtarı ayrıştıran yer yok: uygulama (`AlertService.dedupeEvents`) yalnız hasta + `event_key` eşitliğine bakar; 014 (`alert_deliveries`) ve `send-alert-push` anahtarı kullanmaz.
 
-### Davranış değişikliği (**ekip onayı gerekiyor**)
+### Davranış (ekip kararı, #128 incelemesi)
 
-007'de bir ürün pasif yapılıp listeye **yeni bir satır** olarak yeniden eklenince aynı çift için yeni olay yazılıyordu. 015'ten sonra yazılmaz: yakına aynı hasta için aynı ürün çifti **bir kez** bildirilir. (Pasif satırı yeniden etkin yapmak 007'de de tekrar yazmıyordu.)
+Yakına aynı hasta için aynı ürün çifti **günde (Türkiye günü) bir kez** bildirilir. "Ürün çifti için ömür boyu bir kez" seçeneği incelemede reddedildi: ürün başka bir gün yeniden eklenirse yakın yeniden bilgilendirilmeli.
+
+| Durum | 007 | 015 |
+|---|---|---|
+| Ürün çok dozlu eklenir (tek INSERT, hep aynı gün) | Doz satırı başına olay | Tek olay |
+| Aynı gün sil/pasif yap + yeni satırla yeniden ekle | Yeni olay | Yeni olay yok (tek olayda birleşir) |
+| Başka bir gün yeni satırla yeniden ekle | Yeni olay | Yeni olay |
+| Aynı gün pasif → aktif | Yeni olay yok | Yeni olay yok |
+| **Başka bir gün pasif → aktif** | Yeni olay yok (satır çifti anahtarı aynı) | **Yeni olay** |
+
+Son satır kararın bilinen sonucudur: 007'de pasif satırın yeniden etkin yapılması hiç tekrar yazmıyordu; 015'te daha sonraki bir günde yapılırsa yakın yeniden bilgilendirilir.
 
 ### Bilinen sınır: eski satırlar
 
-015'ten önce yazılmış olaylar eski satır çifti anahtarlarını korur, yeniden yazılmaz. Bu yüzden 015'ten önce olay yazılmış bir çift için, sonradan bir satır eklenir ya da pasif satır yeniden etkin yapılırsa yeni anahtarla **bir kez daha** olay (ve bildirim) yazılabilir. Sonraki eklemelerde tekrar yazılmaz.
+015'ten önce yazılmış olaylar eski satır çifti anahtarlarını korur, yeniden yazılmaz. Bu yüzden 015'ten önce olay yazılmış bir çift için, sonradan bir satır eklenir ya da pasif satır yeniden etkin yapılırsa, eski olayla **aynı gün içinde bile** yeni anahtarla bir kez daha olay (ve bildirim) yazılabilir. Aynı gün içindeki sonraki eklemelerde tekrar yazılmaz.
 
 ### ilac-dev'e uygulama (ekip onayıyla)
 
@@ -181,7 +193,7 @@ delete from supabase_migrations.schema_migrations where version = '20261214' and
 | e | Kendi iki etken maddesi arasında `major` kural olan ürün kendisiyle olay üretmiyor |
 | f | X ile etkileşen üçüncü ürün Z ayrı anahtarla ayrı olay üretiyor |
 | g | Demo ürün, doğrulanmamış, `moderate` ve demo kural olay üretmiyor |
-| h | Pasif → aktif ve ürünü yeni satırla yeniden ekleme aynı çift için yeni olay yazmıyor |
+| h | Aynı gün: pasif → aktif ve ürünü yeni satırla yeniden ekleme yeni olay yazmıyor · başka gün (var olan olayın gün eki düne çekilerek): yeniden ekleme ve yeniden etkinleştirme aktif yakın başına birer yeni olay yazıyor, dünkü olay yerinde kalıyor |
 | Erişim | İstemci fonksiyonu çağıramıyor; fonksiyon security definer; tetikleyici yerinde |
 
 ### Sonuç tablosu

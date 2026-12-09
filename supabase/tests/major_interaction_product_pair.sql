@@ -6,6 +6,9 @@
 -- * Her şey tek transaction içinde yapılır ve sonda ROLLBACK edilir.
 -- * Aynı ürünün birden çok doz saati, uygulamadaki gibi tek bir çok satırlı INSERT ile
 --   eklenir (pg_temp.ekle).
+-- * Anahtarın gün eki (Türkiye günü) testte de aynı ifadeyle hesaplanır (pg_temp.gun);
+--   tarih elle yazılmaz. "Başka bir gün" senaryoları, var olan olayın gün eki düne
+--   çekilerek denenir (tetikleyicide zamanı sabitleyen parametre yok).
 -- * Sonda "ÜRÜN ÇİFTİ OLAY SENARYOLARI GEÇTİ" satırı görünüyorsa hepsi geçmiştir.
 -- =============================================================================
 
@@ -99,6 +102,11 @@ begin
   from unnest(p_saatler) as s;
 end $$;
 
+-- Yardımcı: anahtarın gün eki (015'teki ifadeyle aynı); p_once gün kadar önce
+create function pg_temp.gun(p_once integer default 0) returns text language sql as $$
+  select to_char((now() at time zone 'Europe/Istanbul')::date - p_once, 'YYYY-MM-DD');
+$$;
+
 -- Yardımcı: hastanın ciddi etkileşim olay satırı sayısı (isteğe bağlı yakın ve anahtar)
 create function pg_temp.olay(p_hasta text, p_yakin text default null, p_anahtar text default null)
 returns bigint language sql as $$
@@ -119,7 +127,8 @@ reset role;
 
 do $$ declare
   v_p1 constant text := '00000000-0000-4000-8000-000000112001';
-  v_xy constant text := 'major_interaction:00000000-0000-4000-8000-000000112001:99911200000011:99911200000028';
+  v_xy constant text := 'major_interaction:00000000-0000-4000-8000-000000112001:99911200000011:99911200000028:'
+                         || pg_temp.gun();
   v bigint;
 begin
   v := pg_temp.olay(v_p1);
@@ -175,11 +184,11 @@ reset role;
 
 do $$ declare v bigint; begin
   v := pg_temp.olay('00000000-0000-4000-8000-000000112002', '00000000-0000-4000-8000-000000112011',
-         'major_interaction:00000000-0000-4000-8000-000000112002:99911200000011:99911200000028');
+         'major_interaction:00000000-0000-4000-8000-000000112002:99911200000011:99911200000028:' || pg_temp.gun());
   assert v = 1 and pg_temp.olay('00000000-0000-4000-8000-000000112002') = 1,
     format('c: Y 2 satır + X 3 satır (ayrı INSERT) için 1 olay beklenirdi; gelen %s', v);
   v := pg_temp.olay('00000000-0000-4000-8000-000000112003', '00000000-0000-4000-8000-000000112011',
-         'major_interaction:00000000-0000-4000-8000-000000112003:99911200000011:99911200000028');
+         'major_interaction:00000000-0000-4000-8000-000000112003:99911200000011:99911200000028:' || pg_temp.gun());
   assert v = 1 and pg_temp.olay('00000000-0000-4000-8000-000000112003') = 1,
     format('c: Y 2 satır + X 3 satır (tek INSERT) için 1 olay beklenirdi; gelen %s', v);
 end $$;
@@ -206,7 +215,7 @@ reset role;
 
 do $$ declare v bigint; begin
   v := pg_temp.olay('00000000-0000-4000-8000-000000112001', null,
-         'major_interaction:00000000-0000-4000-8000-000000112001:99911200000011:99911200000035');
+         'major_interaction:00000000-0000-4000-8000-000000112001:99911200000011:99911200000035:' || pg_temp.gun());
   assert v = 2, format('f: X–Z için iki aktif yakına birer olay beklenirdi; gelen %s', v);
   v := pg_temp.olay('00000000-0000-4000-8000-000000112001');
   assert v = 4, format('f: toplam 4 olay (X–Y ve X–Z, yakın başına) beklenirdi; gelen %s', v);
@@ -228,8 +237,9 @@ do $$ declare v bigint; begin
 end $$;
 
 -- ---------------------------------------------------------------------------
--- h) Olayı yazılmış bir çiftin satırını pasif → aktif yapmak yeni olay yazmaz.
---    Ürünü pasif yapıp yeni satırla yeniden eklemek de yazmaz (015 davranış değişikliği).
+-- h) Aynı gün: olayı yazılmış bir çiftin satırını pasif → aktif yapmak ya da ürünü pasif
+--    yapıp yeni satırla yeniden eklemek yeni olay yazmaz (anahtar gün içinde aynı).
+--    Başka bir gün: yeniden ekleme de, yeniden etkinleştirme de yakın başına yeni olay yazar.
 -- ---------------------------------------------------------------------------
 set local role authenticated;
 select set_config('request.jwt.claims',
@@ -242,7 +252,7 @@ reset role;
 
 do $$ declare v bigint; begin
   v := pg_temp.olay('00000000-0000-4000-8000-000000112001');
-  assert v = 4, format('h: yeniden etkinleştirme yeni olay yazmamalı; toplam 4 beklenirdi, gelen %s', v);
+  assert v = 4, format('h1: aynı gün yeniden etkinleştirme yeni olay yazmamalı; toplam 4 beklenirdi, gelen %s', v);
 end $$;
 
 set local role authenticated;
@@ -255,7 +265,67 @@ reset role;
 
 do $$ declare v bigint; begin
   v := pg_temp.olay('00000000-0000-4000-8000-000000112001');
-  assert v = 4, format('h: aynı ürünü yeni satırla yeniden eklemek aynı çift için yeni olay yazmamalı; toplam 4 beklenirdi, gelen %s', v);
+  assert v = 4, format('h2: aynı gün ürünü yeni satırla yeniden eklemek yeni olay yazmamalı; toplam 4 beklenirdi, gelen %s', v);
+end $$;
+
+-- h3) Başka bir gün yeniden ekleme: X–Y olaylarının gün eki düne çekilir (postgres olarak),
+--     sonra Y pasif yapılıp yeni satırla yeniden eklenir
+update public.alerts
+set event_key = left(event_key, length(event_key) - 10) || pg_temp.gun(1)
+where patient_id = '00000000-0000-4000-8000-000000112001'
+  and event_key = 'major_interaction:00000000-0000-4000-8000-000000112001:99911200000011:99911200000028:'
+                  || pg_temp.gun();
+
+set local role authenticated;
+select set_config('request.jwt.claims',
+  json_build_object('sub', '00000000-0000-4000-8000-000000112001', 'role', 'authenticated')::text, true);
+update public.patient_medications set active = false
+where patient_id = '00000000-0000-4000-8000-000000112001' and product_gtin = '99911200000028';
+select pg_temp.ekle('00000000-0000-4000-8000-000000112001', '99911200000028', array['07:30']);
+reset role;
+
+do $$ declare
+  v_on constant text := 'major_interaction:00000000-0000-4000-8000-000000112001:99911200000011:99911200000028:';
+  v bigint;
+begin
+  v := pg_temp.olay('00000000-0000-4000-8000-000000112001', '00000000-0000-4000-8000-000000112011', v_on || pg_temp.gun())
+     + pg_temp.olay('00000000-0000-4000-8000-000000112001', '00000000-0000-4000-8000-000000112012', v_on || pg_temp.gun());
+  assert v = 2, format('h3: başka gün yeniden eklemede iki aktif yakına birer yeni olay beklenirdi; gelen %s', v);
+  v := pg_temp.olay('00000000-0000-4000-8000-000000112001', null, v_on || pg_temp.gun(1));
+  assert v = 2, format('h3: dünkü olaylar yerinde kalmalı; gelen %s', v);
+  v := pg_temp.olay('00000000-0000-4000-8000-000000112001');
+  assert v = 6, format('h3: toplam 6 beklenirdi; gelen %s', v);
+  v := pg_temp.olay('00000000-0000-4000-8000-000000112001', '00000000-0000-4000-8000-000000112013')
+     + pg_temp.olay('00000000-0000-4000-8000-000000112001', '00000000-0000-4000-8000-000000112014');
+  assert v = 0, format('h3: iptal edilmiş ve bekleyen bağlantıya olay gitmemeli; gelen %s', v);
+end $$;
+
+-- h4) Başka bir gün yeniden etkinleştirme: X–Z olaylarının gün eki düne çekilir,
+--     sonra Z pasif → aktif yapılır (007'de bu hiç tekrar yazmıyordu; 015 kararıyla yazar)
+update public.alerts
+set event_key = left(event_key, length(event_key) - 10) || pg_temp.gun(1)
+where patient_id = '00000000-0000-4000-8000-000000112001'
+  and event_key = 'major_interaction:00000000-0000-4000-8000-000000112001:99911200000011:99911200000035:'
+                  || pg_temp.gun();
+
+set local role authenticated;
+select set_config('request.jwt.claims',
+  json_build_object('sub', '00000000-0000-4000-8000-000000112001', 'role', 'authenticated')::text, true);
+update public.patient_medications set active = false
+where patient_id = '00000000-0000-4000-8000-000000112001' and product_gtin = '99911200000035';
+update public.patient_medications set active = true
+where patient_id = '00000000-0000-4000-8000-000000112001' and product_gtin = '99911200000035';
+reset role;
+
+do $$ declare
+  v_on constant text := 'major_interaction:00000000-0000-4000-8000-000000112001:99911200000011:99911200000035:';
+  v bigint;
+begin
+  v := pg_temp.olay('00000000-0000-4000-8000-000000112001', '00000000-0000-4000-8000-000000112011', v_on || pg_temp.gun())
+     + pg_temp.olay('00000000-0000-4000-8000-000000112001', '00000000-0000-4000-8000-000000112012', v_on || pg_temp.gun());
+  assert v = 2, format('h4: başka gün yeniden etkinleştirmede iki aktif yakına birer yeni olay beklenirdi; gelen %s', v);
+  v := pg_temp.olay('00000000-0000-4000-8000-000000112001');
+  assert v = 8, format('h4: toplam 8 beklenirdi; gelen %s', v);
 end $$;
 
 -- ---------------------------------------------------------------------------

@@ -117,9 +117,11 @@ set local role authenticated;
 select pg_temp.ekle('00000000-0000-4000-8000-000000071001', 'p_b', '99982000000027');
 reset role;
 
--- Anahtar 015'ten beri hasta + ürün çifti: major_interaction:<hasta>:<küçük GTIN>:<büyük GTIN>
+-- Anahtar 015'ten beri hasta + ürün çifti + gün (Türkiye günü):
+-- major_interaction:<hasta>:<küçük GTIN>:<büyük GTIN>:<YYYY-MM-DD>
 do $$ declare
-  v_anahtar text := 'major_interaction:00000000-0000-4000-8000-000000071001:99982000000010:99982000000027';
+  v_anahtar text := 'major_interaction:00000000-0000-4000-8000-000000071001:99982000000010:99982000000027:'
+                    || to_char((now() at time zone 'Europe/Istanbul')::date, 'YYYY-MM-DD');
 begin
   assert (select count(*) from public.alerts
           where patient_id = '00000000-0000-4000-8000-000000071001'
