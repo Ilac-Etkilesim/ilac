@@ -325,9 +325,9 @@ delete from vault.secrets where name in ('push_fonksiyon_url', 'push_cron_secret
 
 ### Sonuç tablosu
 
-**Uygulama durumu:** Kısmen: §1–§5 uygulandı (10 Aralık 2026). §6 (iki telefonla deneme, #77) ve §7–§8 (zamanlayıcı) ekip onayıyla yapılacak.
-**Onay veren / tarih:** Metehan / 10 Aralık 2026 (§2); ekip / 10 Aralık 2026 (§1, §3–§5)
-**Uygulayan:** Metehan (§2, SQL Editor); Ali (§1 Firebase Console, §3 Dashboard, §4 Supabase CLI 3.5.0, §5 PowerShell)
+**Uygulama durumu:** Kısmen: §1–§6 uygulandı (10 Aralık 2026). §6 Android emülatörüyle yapıldı (tablonun altında); iki gerçek telefonla deneme #77'de. §7–§8 (zamanlayıcı) bekliyor.
+**Onay veren / tarih:** Metehan / 10 Aralık 2026 (§2); ekip / 10 Aralık 2026 (§1, §3–§5); Ali (lider) / 10 Aralık 2026 (§6)
+**Uygulayan:** Metehan (§2, SQL Editor); Ali (§1 Firebase Console, §3 Dashboard, §4 Supabase CLI 3.5.0, §5 PowerShell, §6 Android emülatörü)
 
 | Adım | Beklenen | Sonuç | Not |
 |---|---|---|---|
@@ -337,13 +337,19 @@ delete from vault.secrets where name in ('push_fonksiyon_url', 'push_cron_secret
 | §3 Secret'lar | `FCM_SERVICE_ACCOUNT`, `PUSH_CRON_SECRET` tanımlı | Geçti | Değerler yazılmaz. Dashboard'dan secret eklemek için Supabase'de Owner ya da Administrator rolü gerekir; Developer rolü ekleyemez. |
 | §4 Yayım | `--no-verify-jwt` ile yayımlandı | Geçti | Docker kapalıyken CLI dosyaları doğrudan yükledi (`deno.json`, `index.ts`, `gonderim.ts`). CLI 3.5.0 `--project-ref` için "v4'te kaldırılacak, `--remote=<ref>` kullanın" uyarısı veriyor; yayımı etkilemedi. |
 | §5 Elle tur (bekleyen yok) | `ayrilan: 0`, hata yok | Geçti | Tüm sayılar 0, `durduruldu` ve `sure_doldu` false. Başlıktaki değer yanlışken 401 döndü. Doğru değerle `Authorization` başlığı olmadan yanıt geldi; JWT doğrulaması kapalı (§4'teki "Doğrulanacak" maddesi). |
-| §6 FCM kabul | `sent`, `fcm_kabul = true` | | |
-| §6 Telefonda: uygulama kapalı | Bildirim göründü | | Ekran görüntüsü |
-| §6 Telefonda: arka planda | Bildirim göründü | | Ekran görüntüsü |
-| §6 Telefonda: ön planda | Bildirim göründü (#125'in köprüsüyle) | | Ekran görüntüsü |
-| §6 Kilit ekranında ilaç adı | Görünmüyor | | |
+| §6 FCM kabul | `sent`, `fcm_kabul = true` | Geçti | Üç deneme (04:08, 04:10, 04:11): üçü de `sent`, `attempts = 1`, `fcm_kabul = true`, `last_error` boş. Her turda `ayrilan: 1`, `gonderilen: 1`. |
+| §6 Telefonda: uygulama kapalı | Bildirim göründü | Geçti | Bildirim ana ekranın üstünde çıktı; dokununca uygulama açılıp Uyarı Geçmişi'ne gitti. `docs/ekran_goruntuleri/sprint7_fcm/04_…`, `docs/ekran_goruntuleri/sprint7_fcm/05_…` |
+| §6 Telefonda: arka planda | Bildirim göründü | Geçti | Dokununca Uyarı Geçmişi açıldı, liste sunucudan okundu. `docs/ekran_goruntuleri/sprint7_fcm/02_…`, `docs/ekran_goruntuleri/sprint7_fcm/03_…` |
+| §6 Telefonda: ön planda | Bildirim göründü (#125'in köprüsüyle) | Geçti | `docs/ekran_goruntuleri/sprint7_fcm/01_…` |
+| §6 Kilit ekranında ilaç adı | Görünmüyor | Geçti (bildirim metni) | Başlık "Yakın uyarısı (DEMO)", metin "Takip ettiğiniz kişinin bir doz onayı kaydedilmedi. Ayrıntı için uygulamayı açın.": ilaç ve hasta adı yok. Kilit ekranı ayrıca denenmedi. |
 | §7 Zamanlayıcı | `cron.job`'da tek satır, etkin | | |
 | §8 `net._http_response` | 200 | | |
+
+**§6 deneme ortamı:** Android Studio emülatörü (Medium Phone, API 37, Google Play imajı) ve `v0.6.0` Release
+APK'sı (Firebase'li). Kalıcı test hesapları yerine iki yeni deneme hesabı kullanıldı; bağlantı uygulamadaki
+davet akışıyla kuruldu (hasta: Yakınımı ekle → yakın: Daveti okut → Davet kodunu elle gir). Uyarılar §6.1'deki
+DEMO uyarısıyla yazıldı, gönderim §5'teki elle turla yapıldı. Emülatör gerçek telefon yerine geçmez; iki
+gerçek telefonla deneme #77'de.
 
 ## Bilinen sınırlar
 
