@@ -90,7 +90,8 @@ gelen gerçek FCM mesajlarıyla denendi (gönderim tarafı: docs/37 §6). Ekran 
 | Kapalıyken | Geçti: bildirim göründü, dokununca uygulama açılıp Uyarı Geçmişi'ne gitti (`04_…`, `05_…`). |
 | Bildirim metni | İlaç ve hasta adı yok: "Yakın uyarısı (DEMO) · Takip ettiğiniz kişinin bir doz onayı kaydedilmedi." |
 | İzin ayarlardan kapatılınca | Uygulama açılışta izni yeniden istedi (`06_…`). Reddedilince gösterilen açıklama canlı denenmedi; arayüz testinde sabit (`home_shell_alert_push_test.dart`). |
-| Çıkışta cihaz kaydının silinmesi, token yenilenmesi | Canlı denenmedi; birim testlerinde sabit (`device_token_service_test.dart`). |
+| Çıkışta cihaz kaydının silinmesi | Geçti: Çıkış Yap'tan sonra yakının `device_tokens` satır sayısı 0. |
+| Token yenilenmesi | Canlı denenmedi; birim testlerinde sabit (`device_token_service_test.dart`). |
 
 **Yapılmayanlar**
 
