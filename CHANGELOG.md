@@ -19,6 +19,7 @@ katalogdaki ürünler ve etkileşim kuralları sınırlı, temsili bir alt küme
 ### Sprint 7 — Yakına bildirim ve sunucu ilaç notu
 - Yakın uyarılarını FCM ile telefona gönderen sunucu fonksiyonu (`send-alert-push`). Gönderim anında yakının izni yeniden denetleniyor; aynı uyarı aynı cihaza bir kez gönderiliyor (#73, #127).
 - Uygulamada cihaz kaydı ve bildirim alma: giriş ve çıkışta cihaz kaydı, bildirime dokununca yakın ekranının açılması (#74, #125, #135).
+- Karekoddan son kullanma tarihi ve parti: tarama sonucunda ve ilaç detayında gösteriliyor; tarih geçmiş görünüyorsa eczacıya danışma uyarısı çıkıyor (#76, #114).
 - Ciddi etkileşim olayı ürün çifti başına tek kayıt (#128).
 - İlaç notunu artık sunucu üretiyor; listedeki başka bir ürünle ciddi etkileşim kaydı varsa kalıcı not olarak gösteriliyor (#130, #131, #132).
 
