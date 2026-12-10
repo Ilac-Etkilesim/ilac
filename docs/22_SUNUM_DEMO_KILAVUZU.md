@@ -45,7 +45,7 @@ Terminali kapatma: `r` ile yeniden yükler, `q` ile çıkar.
 
 - [ ] Emülatör açık, uygulama çalışıyor
 - [ ] Bildirim izni **verilmemiş** durumda (temiz demo için: emülatörde uygulamayı kaldırıp yeniden kur, ya da Ayarlar → Apps → izni kapat)
-- [ ] Doz onayları temiz (bugün hiç "İçtim" basılmamış) — sıfırlamak için emülatörde: Ayarlar → Apps → ilac_yakinlik_takip → Storage → Clear data
+- [ ] Doz onayları temiz (bugün hiç "İçtim" basılmamış) — sıfırlamak için emülatörde: Ayarlar → Apps → İlaç ve Yakınlık Takibi → Storage → Clear data
 - [ ] Ekran paylaşımında emülatör penceresi görünür ve yeterince büyük
 - [ ] Sunum destesi ayrı sekmede açık, 5. slaytta bekliyor
 

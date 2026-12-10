@@ -76,12 +76,27 @@ yalnızca bildirimin *gösterilmesini* etkiler.
   `getInitialMessage`) eklendiği için koşullu eklenti (#125) iki yönde de
   yeniden sınandı; CI'daki `build-apk` dosyasız ortamda çalışıyor.
 
+**Canlı deneme (10 Aralık 2026, Android emülatörü)**
+
+Android Studio emülatörü (API 37, Google Play imajı) ve `v0.6.0` Release APK'sı (Firebase'li) ile, sunucudan
+gelen gerçek FCM mesajlarıyla denendi (gönderim tarafı: docs/37 §6). Ekran görüntüleri:
+`docs/ekran_goruntuleri/sprint7_fcm/`.
+
+| Kontrol | Sonuç |
+|---|---|
+| Girişte cihaz kaydı | Geçti: yakın hesabıyla girişten sonra `device_tokens`'ta bir satır oluştu. |
+| Ön planda | Geçti: bildirim göründü (`01_…`). |
+| Arka planda | Geçti: bildirim göründü, dokununca Uyarı Geçmişi açıldı (`02_…`, `03_…`). |
+| Kapalıyken | Geçti: bildirim göründü, dokununca uygulama açılıp Uyarı Geçmişi'ne gitti (`04_…`, `05_…`). |
+| Bildirim metni | İlaç ve hasta adı yok: "Yakın uyarısı (DEMO) · Takip ettiğiniz kişinin bir doz onayı kaydedilmedi." |
+| İzin ayarlardan kapatılınca | Uygulama açılışta izni yeniden istedi (`06_…`). Reddedilince gösterilen açıklama canlı denenmedi; arayüz testinde sabit (`home_shell_alert_push_test.dart`). |
+| Çıkışta cihaz kaydının silinmesi | Geçti: Çıkış Yap'tan sonra yakının `device_tokens` satır sayısı 0. |
+| Token yenilenmesi | Canlı denenmedi; birim testlerinde sabit (`device_token_service_test.dart`). |
+
 **Yapılmayanlar**
 
-- Gerçek bir sunucu bildiriminin gerçek telefonda görünmesi denenmedi: sunucu
-  tarafı canlıya alınmadı (docs/37 §7). Zamanlayıcı açıldıktan sonra docs/37 §6
-  ile birlikte yapılacak; issue #74'ün "üç cihaz senaryosundan ekran görüntüsü"
-  maddesi o ana kadar **işaretlenmemeli**.
+- Gerçek telefonda deneme: emülatördeki deneme yukarıda; iki gerçek telefonla
+  uçtan uca deneme #77'de.
 - iOS denenmedi. APNs sertifikası ve ücretli Apple Developer hesabı gerekiyor;
   proje fiilen Android hedefli (#125).
 
