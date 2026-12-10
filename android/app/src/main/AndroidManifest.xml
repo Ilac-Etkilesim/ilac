@@ -10,6 +10,14 @@
         android:label="İlaç ve Yakınlık Takibi"
         android:name="${applicationName}"
         android:icon="@mipmap/ic_launcher">
+        <!-- Uygulama arka planda ya da kapalıyken FCM bildirimini Android gösterir;
+             ikon ve renk buradan alınır. -->
+        <meta-data
+            android:name="com.google.firebase.messaging.default_notification_icon"
+            android:resource="@drawable/ic_notification" />
+        <meta-data
+            android:name="com.google.firebase.messaging.default_notification_color"
+            android:resource="@color/ic_launcher_background" />
         <activity
             android:name=".MainActivity"
             android:exported="true"
