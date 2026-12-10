@@ -7,7 +7,7 @@
     <uses-permission android:name="android.permission.SCHEDULE_EXACT_ALARM" />
     <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED" />
     <application
-        android:label="ilac_yakinlik_takip"
+        android:label="İlaç ve Yakınlık Takibi"
         android:name="${applicationName}"
         android:icon="@mipmap/ic_launcher">
         <activity
