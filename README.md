@@ -10,9 +10,11 @@ doz onaylarını takip edebilir. Flutter (Android) + Supabase.
 > birlikte kullanılabileceği anlamına gelmez. Katalogdaki ürünler temsilidir.
 > Uygulamaya **gerçek sağlık bilgisi girmeyin.**
 
-**Güncel sürüm:** `v0.5.0` — değişiklikler için [`CHANGELOG.md`](CHANGELOG.md).
+**Güncel sürüm:** `v0.6.0` — değişiklikler için [`CHANGELOG.md`](CHANGELOG.md).
 
-## Neler var? (v0.5.0)
+## Neler var?
+
+Tablo `dev` dalının durumunu gösterir; hangi sürümde ne olduğu [`CHANGELOG.md`](CHANGELOG.md)'de.
 
 | Parça | Durum |
 |---|---|
@@ -22,8 +24,8 @@ doz onaylarını takip edebilir. Flutter (Android) + Supabase.
 | Etkileşim kontrolü (`check_drug_risk`) | Var; kaynaklı küçük kural alt kümesi |
 | Hasta ana ekranı: bugünün ilaçları ve "İçtim" onayı | Var; onay sunucuya yazılır |
 | Yerel hatırlatmalar | Var; sunucudaki ilaç listesinden kurulur |
-| Hasta–yakın bağlantısı | Sunucu tarafı hazır; ekranlar Sprint 6'da |
-| Yakına anlık bildirim (FCM) | Henüz yok (Sprint 7) |
+| Hasta–yakın bağlantısı | Var: davet kodu ve karekodu, yakın ekranında günlük doz özeti, izni geri alma (aşağıda: Yakın hesabıyla deneme) |
+| Yakına anlık bildirim (FCM) | Uygulama ve sunucu tarafı var; telefona yalnızca `google-services.json` ile derlenen APK'da gelir. Gönderim zamanlayıcısı ekip onayıyla açılacak (`docs/37`) |
 | İnternet yokken doz onayını bekletme | Henüz yok |
 
 Ayrıntılı sprint geçmişi: [`CHANGELOG.md`](CHANGELOG.md). Uçtan uca demo akışı:
@@ -55,6 +57,42 @@ Ayrıntılı sprint geçmişi: [`CHANGELOG.md`](CHANGELOG.md). Uçtan uca demo a
 Şifreler **yalnızca ekip içinde** paylaşılır; bu depoya yazılmaz. Ayrıntı:
 `docs/19_SUPABASE_CANLI_KURULUM_2026-11-23.md` §4. Giriş ekranındaki **Hesap Oluştur** düğmesiyle kendi
 deneme hesabınızı da açabilirsiniz.
+
+## Yakın hesabıyla deneme
+
+Hasta, bir yakınına davet kodu verir. Yakın bu kodu kullandığında hastanın **yalnızca doz onaylarını**
+görebilir; diğer sağlık bilgileri paylaşılmaz ve hasta izni istediği zaman geri alabilir.
+
+Denemek için iki hesap gerekir: yukarıdaki test hesapları ya da **Hesap Oluştur** ile açacağınız iki
+deneme hesabı. İki telefon yoksa tek telefonda da olur: hesaplar arasında **Çıkış Yap** ile geçin ve
+karekodu okutmak yerine kodu elle girin.
+
+1. **Hasta hesabıyla** giriş yapın ve **Karekod / İlaç Okut** ile bir iki temsili ilaç ekleyin.
+2. Üst çubuktaki **Yakın Yönetimi** düğmesine dokunun → **Yakınımı ekle**. Ekranda 8 karakterli davet
+   kodu ve karekodu görünür. Kod 24 saat geçerlidir ve bir kez kullanılır; bir hastanın aynı anda en
+   fazla 3 geçerli kodu olabilir.
+3. **Yakın hesabıyla** giriş yapın, alttaki **Yakınım** sekmesine geçin → **Daveti okut**. Hastanın
+   ekranındaki karekodu okutun ya da **Davet kodunu elle gir** ile 8 karakteri yazın. Bağlantı kurulunca
+   hasta listede görünür.
+4. Yakın ekranında hastanın bugünkü dozları görünür. Hasta **İçtim** dediyse doz "onaylandı", demediyse
+   "Alımı onaylanmadı" olarak görünür. Bu ifade ilacın alınmadığı anlamına gelmez; yalnızca uygulamada o
+   doz için onay kaydı olmadığını gösterir.
+5. Hasta bir dozu onaylamazsa sunucu, planlanan saatten 60–75 dakika sonra bir uyarı yazar
+   (`docs/31`). Uyarı yakının **Uyarı Geçmişi** ekranında görünür.
+6. **İzni geri alma:** hasta hesabında **Yakın Yönetimi** → yakının satırında **İzni geri al**. Yakın
+   ekranı yenilendiğinde o hastanın verisi artık görünmez. Aynı yakını yeniden bağlamak için yeni bir
+   davet kodu yeterlidir.
+
+Notlar:
+
+- Test hesapları `ilac-dev`'de zaten bağlı olabilir. O durumda kod kullanılınca "Bu hastaya zaten
+  bağlısınız." mesajı çıkar; bağlantıyı baştan denemek için önce 6. adımla izni geri alın.
+- Telefona anlık bildirim (FCM) yalnızca `android/app/google-services.json` dosyasıyla derlenen APK'da
+  gelir. Bu dosya Git'te yoktur: CI APK'sı bildirim almaz, Release APK'sı ise dosyayı
+  `GOOGLE_SERVICES_JSON` secret'ından alır. Uyarılar her durumda **Uyarı Geçmişi**'nde görünür. Ayrıntı:
+  `docs/37`, `docs/38`.
+- Ekranlardaki bilgiler tıbbi tavsiye değildir; ilaçlarla ilgili sorular için eczacıya veya hekime
+  danışılmalıdır.
 
 ## Geliştirme ortamı
 
@@ -123,7 +161,9 @@ Claude Code çalışma kuralları: `CLAUDE.md`.
    ve GitHub Release'e ekler.
 
 Workflow'un ihtiyaç duyduğu repository secret'ları: `SUPABASE_URL`, `SUPABASE_PUBLISHABLE_KEY`,
-`ANDROID_KEYSTORE_BASE64`, `ANDROID_KEYSTORE_PASSWORD`. İmza anahtarı (`upload-keystore.jks`)
+`ANDROID_KEYSTORE_BASE64`, `ANDROID_KEYSTORE_PASSWORD`. İsteğe bağlı: `GOOGLE_SERVICES_JSON`
+(`android/app/google-services.json` dosyasının tamamı); tanımlıysa APK Firebase'li derlenir ve yakın
+uyarısı bildirimlerini alabilir, değilse APK yine derlenir ama telefona bildirim gelmez. İmza anahtarı (`upload-keystore.jks`)
 Git'e girmez; yedeği ekipte güvenli bir yerde tutulur. Anahtar kaybolursa yeni sürümler eskisinin
 üzerine kurulamaz; kullanıcıların uygulamayı silip yeniden kurması gerekir.
 
