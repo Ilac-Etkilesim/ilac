@@ -1,0 +1,221 @@
+name: Sürüm
+
+# İki şekilde çalışır:
+#  1) `v0.5.0` gibi bir etiket push edilince: imzalı APK derlenir ve GitHub Release'e eklenir.
+#  2) Bu dosyaya veya Android derleme ayarlarına/manifest'ine dokunan PR'larda: aynı imzalı APK
+#     "deneme" olarak derlenir, yalnızca indirilebilir dosya (artifact) bırakılır;
+#     Release OLUŞTURULMAZ. Böylece imza, izinler ve sunucu ayarı sürüm gününden önce sınanır.
+#
+# Gerekli repository secret'ları (Settings → Secrets and variables → Actions):
+#   SUPABASE_URL, SUPABASE_PUBLISHABLE_KEY   → APK'nın bağlanacağı ilac-dev projesi
+#   ANDROID_KEYSTORE_BASE64                  → kalıcı imza anahtarının base64 hali
+#   ANDROID_KEYSTORE_PASSWORD                → anahtarın parolası
+# Anahtar ve parolalar Git'e girmez. service_role gibi sunucu anahtarları burada YOKTUR.
+
+on:
+  push:
+    tags: ['v*']
+  pull_request:
+    branches: [dev, main]
+    paths:
+      - '.github/workflows/release.yml'
+      - 'android/app/build.gradle.kts'
+      - 'android/app/src/main/AndroidManifest.xml'
+
+# Varsayılan: yalnızca okuma. Yazma izni yalnızca etiketle çalışan "release" işinde verilir.
+permissions:
+  contents: read
+
+jobs:
+  release-apk:
+    runs-on: ubuntu-latest
+
+    env:
+      SURUM_MU: ${{ startsWith(github.ref, 'refs/tags/v') }}
+
+    outputs:
+      apk: ${{ steps.adlandir.outputs.apk }}
+
+    steps:
+      - name: Kodu indir
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0   # etiketin main'de olup olmadığını denetlemek için
+
+      - name: Etiket main'de ve pubspec sürümüyle aynı mı?
+        if: env.SURUM_MU == 'true'
+        run: |
+          etiket="${GITHUB_REF_NAME#v}"
+          pubspec=$(grep -E '^version:' pubspec.yaml | sed -E 's/^version:[[:space:]]*([^+[:space:]]+).*/\1/')
+          if [ "$etiket" != "$pubspec" ]; then
+            echo "::error::Etiket ($GITHUB_REF_NAME) ile pubspec.yaml sürümü ($pubspec) farklı."
+            exit 1
+          fi
+          if ! git merge-base --is-ancestor "$GITHUB_SHA" origin/main; then
+            echo "::error::$GITHUB_REF_NAME etiketi main dalında olmayan bir commit'e atılmış. Sürümler dev → main birleştirmesinden sonra, main üzerinden etiketlenir."
+            exit 1
+          fi
+          if ! grep -q "^## \[$etiket\]" CHANGELOG.md; then
+            echo "::error::CHANGELOG.md içinde '## [$etiket]' başlığı yok."
+            exit 1
+          fi
+          echo "Etiket, pubspec, main ve CHANGELOG uyumlu: $GITHUB_REF_NAME"
+
+      - name: Gerekli secret'lar tanımlı mı?
+        env:
+          SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
+          SUPABASE_PUBLISHABLE_KEY: ${{ secrets.SUPABASE_PUBLISHABLE_KEY }}
+          ANDROID_KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+          ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+        run: |
+          eksik=""
+          for ad in SUPABASE_URL SUPABASE_PUBLISHABLE_KEY ANDROID_KEYSTORE_BASE64 ANDROID_KEYSTORE_PASSWORD; do
+            [ -n "${!ad}" ] || eksik="$eksik $ad"
+          done
+          if [ -n "$eksik" ]; then
+            echo "::error::Eksik secret:$eksik (Settings → Secrets and variables → Actions). Eksik secret'la derlenen APK ya imzasız olur ya da sunucuya bağlanmadan DEMO modunda açılır."
+            exit 1
+          fi
+          case "$SUPABASE_PUBLISHABLE_KEY" in
+            sb_secret_*) echo "::error::SUPABASE_PUBLISHABLE_KEY bir secret (sunucu) anahtarı gibi görünüyor; APK'ya yalnızca publishable anahtar konur."; exit 1 ;;
+          esac
+          echo "Secret'lar tanımlı."
+
+      - name: Java 17 kur
+        uses: actions/setup-java@v4
+        with:
+          distribution: 'temurin'
+          java-version: '17'
+          cache: 'gradle'
+
+      - name: Flutter kur
+        uses: subosito/flutter-action@v2
+        with:
+          flutter-version: '3.38.1'
+          channel: 'stable'
+          cache: true
+
+      - name: Paketleri indir
+        run: flutter pub get
+
+      - name: Statik analiz ve testler
+        run: |
+          flutter analyze
+          flutter test
+
+      - name: İmza anahtarını hazırla
+        env:
+          ANDROID_KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+          ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+        run: |
+          echo "$ANDROID_KEYSTORE_BASE64" | base64 -d > android/app/upload-keystore.jks
+          {
+            echo "storePassword=$ANDROID_KEYSTORE_PASSWORD"
+            echo "keyPassword=$ANDROID_KEYSTORE_PASSWORD"
+            echo "keyAlias=upload"
+            echo "storeFile=upload-keystore.jks"
+          } > android/key.properties
+
+      - name: Firebase yapılandırması (varsa)
+        # google-services.json Git'te yok (android/app/build.gradle.kts). Secret tanımlıysa APK
+        # Firebase'li derlenir ve yakın uyarısı bildirimlerini alabilir; yoksa APK yine derlenir,
+        # yalnızca telefona bildirim gelmez (docs/38).
+        env:
+          GOOGLE_SERVICES_JSON: ${{ secrets.GOOGLE_SERVICES_JSON }}
+        run: |
+          if [ -z "$GOOGLE_SERVICES_JSON" ]; then
+            echo "::warning::GOOGLE_SERVICES_JSON tanımlı değil; APK Firebase'siz derlenecek ve telefona bildirim gelmeyecek."
+            exit 0
+          fi
+          printf '%s' "$GOOGLE_SERVICES_JSON" > android/app/google-services.json
+          if ! python3 - <<'PY'
+          import json
+          with open("android/app/google-services.json", encoding="utf-8") as f:
+              d = json.load(f)
+          paketler = [c["client_info"]["android_client_info"]["package_name"] for c in d.get("client", [])]
+          assert "com.ilacetkilesim.yakinliktakip" in paketler, paketler
+          PY
+          then
+            rm -f android/app/google-services.json
+            echo "::error::GOOGLE_SERVICES_JSON okunamadı ya da com.ilacetkilesim.yakinliktakip paketini içermiyor."
+            exit 1
+          fi
+          echo "Firebase yapılandırması eklendi."
+
+      - name: İmzalı APK derle
+        env:
+          SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
+          SUPABASE_PUBLISHABLE_KEY: ${{ secrets.SUPABASE_PUBLISHABLE_KEY }}
+        run: |
+          flutter build apk --release \
+            --dart-define=SUPABASE_URL="$SUPABASE_URL" \
+            --dart-define=SUPABASE_PUBLISHABLE_KEY="$SUPABASE_PUBLISHABLE_KEY"
+
+      - name: İmzayı ve izinleri doğrula, APK'yı adlandır
+        id: adlandir
+        run: |
+          if [ "$SURUM_MU" = "true" ]; then ad="$GITHUB_REF_NAME"; else ad="deneme-pr${{ github.event.pull_request.number }}"; fi
+          apk="ilac-takip-$ad.apk"
+          cp build/app/outputs/flutter-apk/app-release.apk "$apk"
+          araclar=$(printf '%s\n' "$ANDROID_HOME"/build-tools/* | sort -V | tail -n 1)
+
+          # 1) İmza: kalıcı anahtar mı?
+          "$araclar/apksigner" verify --print-certs "$apk" | tee imza.txt
+          if grep -q "CN=Android Debug" imza.txt; then
+            echo "::error::APK debug anahtarıyla imzalanmış; kalıcı anahtar kullanılmadı."
+            exit 1
+          fi
+
+          # 2) İzinler: release APK'sı sunucuya bağlanabilir mi? (#126)
+          "$araclar/aapt2" dump permissions "$apk" | tee izinler.txt
+          if ! grep -q "android.permission.INTERNET" izinler.txt; then
+            echo "::error::Release APK'sında INTERNET izni yok; uygulama sunucuya bağlanamaz (android/app/src/main/AndroidManifest.xml)."
+            exit 1
+          fi
+
+          echo "apk=$apk" >> "$GITHUB_OUTPUT"
+
+      - name: APK'yı yükle
+        uses: actions/upload-artifact@v4
+        with:
+          name: ${{ steps.adlandir.outputs.apk }}
+          path: ${{ steps.adlandir.outputs.apk }}
+          retention-days: 7
+
+      - name: Anahtar dosyalarını sil
+        if: always()
+        run: rm -f android/key.properties android/app/upload-keystore.jks android/app/google-services.json
+
+  release:
+    # Yalnızca etiketle çalışır; PR'larda hiç çalışmaz.
+    if: startsWith(github.ref, 'refs/tags/v')
+    needs: release-apk
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write   # Release oluşturmak için
+
+    steps:
+      - name: Kodu indir (CHANGELOG için)
+        uses: actions/checkout@v4
+
+      - name: APK'yı al
+        uses: actions/download-artifact@v4
+        with:
+          name: ${{ needs.release-apk.outputs.apk }}
+
+      - name: GitHub Release oluştur
+        env:
+          GH_TOKEN: ${{ github.token }}
+          APK: ${{ needs.release-apk.outputs.apk }}
+        run: |
+          surum="${GITHUB_REF_NAME#v}"
+          # CHANGELOG.md'deki "## [x.y.z]" bölümü sürüm notu olur.
+          awk -v s="$surum" '
+            $0 ~ "^## \\[" s "\\]" {yaz=1; next}
+            yaz && /^## \[/ {exit}
+            yaz {print}
+          ' CHANGELOG.md > surum-notu.md
+          gh release create "$GITHUB_REF_NAME" "$APK" \
+            --title "$GITHUB_REF_NAME" \
+            --notes-file surum-notu.md \
+            --verify-tag

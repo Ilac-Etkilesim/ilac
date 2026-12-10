@@ -1,0 +1,68 @@
+İLAÇ VE YAKINLIK TAKİP SİSTEMİ — DİYAGRAM ANLATIM METNİ (SUNUM İÇİN KISA SÜRÜM)
+Her bölüm bir slayt/diyagrama karşılık gelir, 2-3 cümlede anlatılacak şekilde yazıldı.
+
+====================================================================
+0) GİRİŞ
+====================================================================
+"Projenin iç yapısını 1 sınıf diyagramı ve 3 sıralama diyagramıyla gösteriyoruz.
+Hepsi gerçek koddan çıkarıldı; bu Sprint 0 demo'dur, Supabase/FCM henüz bağlı
+değil, bu yüzden diyagramlarda sadece cihaz-içi akışlar var."
+
+====================================================================
+1) SINIF DİYAGRAMI
+====================================================================
+"HomeShell iki sekmeyi yönetiyor: PatientPage (Hasta) ve CaregiverPage (Yakınım),
+ayrıca karekod butonuyla ScannerPage'i açıyor. PatientPage, doz onaylarını
+saklayan DoseStorage ve bildirim gönderen NotificationService servisleriyle
+konuşuyor. ScannerPage'de kamera çalışmazsa elle kod girme diyaloğu var; her
+iki yol da Gs1Parser'da GTIN doğrulamasında birleşiyor. CaregiverPage'in hiçbir
+servise bağlı olmaması bilinçli — o ekran henüz tamamen statik/demo."
+
+====================================================================
+2) SIRALAMA DİYAGRAMI — KAREKOD OKUTMA
+====================================================================
+"Kamera DataMatrix yakalarsa sonucu direkt alıyoruz. Yakalayamazsa kullanıcı 14
+haneli kodu elle giriyor, GS1 kontrol basamağıyla doğrulanıyor. Hangi yoldan
+gelirse gelsin GTIN çıkarılıyor ve kullanıcıya 'kod okundu ama ürün eşleştirme/
+güvenlik kontrolü henüz yok' mesajı gösteriliyor — yanıltıcı 'doğrulandı'
+mesajı vermiyoruz."
+
+====================================================================
+3) SIRALAMA DİYAGRAMI — DOZ ONAYI ("İÇTİM")
+====================================================================
+"Sayfa açılınca bugünün tarihine göre anahtarla (ör. taken_2026-10-27) daha
+önce onaylanmış dozlar cihazdan okunuyor. 'İçtim' basılınca ekran anında
+güncelleniyor, ardından yeni durum tekrar cihaza kaydediliyor. Bu kayıt sadece
+cihazda kalıyor; başka cihaza senkron olmuyor, yakına otomatik bildirim
+gitmiyor."
+
+====================================================================
+4) SIRALAMA DİYAGRAMI — DENEME BİLDİRİMİ
+====================================================================
+"Butona basınca önce bildirim izni isteniyor. İzin yoksa 'gönderildi' demiyoruz,
+açıkça 'izin verilmedi' diyoruz. İzin varsa gerçek yerel bildirim gösteriliyor.
+Amaç: olmayan bir şeyi olmuş gibi göstermemek."
+
+====================================================================
+5) TEST SONUÇLARI
+====================================================================
+"Flutter test ile 4 dosyada toplam 16 test çalıştırdık, hepsi geçti (16/16).
+gs1_parser_test.dart (9 test) GTIN ayrıştırma ve doğrulamayı, demo_products_test.dart
+(4 test) demo katalog verisinin tutarlılığını, dose_storage_test.dart (2 test) doz
+kayıtlarının günlere doğru ayrıldığını, app_smoke_test.dart (1 test) ana ekranın
+düzgün açıldığını doğruluyor. Bu testler mantık katmanını kapsıyor; gerçek kamera,
+Supabase/Auth ve FCM Sprint 0'da henüz bağlı olmadığı için kapsam dışında."
+
+====================================================================
+6) KAPANIŞ
+====================================================================
+"Özetle: ekranlar, iki servis (depolama, bildirim) ve bir GTIN ayrıştırıcıdan
+oluşan küçük ama net bir yapı var. Her kritik noktada (kod okunamadı, izin yok,
+kayıt yok) sessizce geçmek yerine kullanıcıya açıkça bilgi veriyoruz. Sonraki
+sprintte buna gerçek Auth, Supabase senkronizasyonu ve FCM eklenecek."
+
+====================================================================
+KAYNAK
+====================================================================
+Mermaid kodu: docs/23_SINIF_VE_SIRALAMA_DIYAGRAMLARI.md
+Görsel sayfa: https://claude.ai/code/artifact/3690c887-be7d-402f-a34d-03a544812864
