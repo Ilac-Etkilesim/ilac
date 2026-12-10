@@ -11,17 +11,23 @@ class AddMedicationSheet extends StatefulWidget {
   const AddMedicationSheet({
     super.key,
     required this.result,
+    this.expiryDate,
+    this.lotNumber,
     this.medicationService = const MedicationService(),
     this.riskService = const RiskService(),
   });
 
   final CatalogResult result;
+  final DateTime? expiryDate;
+  final String? lotNumber;
   final MedicationService medicationService;
   final RiskService riskService;
 
   static Future<bool?> show(
     BuildContext context, {
     required CatalogResult result,
+    DateTime? expiryDate,
+    String? lotNumber,
     MedicationService medicationService = const MedicationService(),
     RiskService riskService = const RiskService(),
   }) {
@@ -32,9 +38,7 @@ class AddMedicationSheet extends StatefulWidget {
       enableDrag: false,
       backgroundColor: Colors.white,
       shape: const RoundedRectangleBorder(
-        borderRadius: BorderRadius.vertical(
-          top: Radius.circular(24),
-        ),
+        borderRadius: BorderRadius.vertical(top: Radius.circular(24)),
       ),
       builder: (_) => Padding(
         padding: EdgeInsets.only(
@@ -42,6 +46,8 @@ class AddMedicationSheet extends StatefulWidget {
         ),
         child: AddMedicationSheet(
           result: result,
+          expiryDate: expiryDate,
+          lotNumber: lotNumber,
           medicationService: medicationService,
           riskService: riskService,
         ),
@@ -50,19 +56,14 @@ class AddMedicationSheet extends StatefulWidget {
   }
 
   @override
-  State<AddMedicationSheet> createState() =>
-      _AddMedicationSheetState();
+  State<AddMedicationSheet> createState() => _AddMedicationSheetState();
 }
 
-class _AddMedicationSheetState
-    extends State<AddMedicationSheet> {
-  final _dozController =
-      TextEditingController(text: '1 tablet');
+class _AddMedicationSheetState extends State<AddMedicationSheet> {
+  final _dozController = TextEditingController(text: '1 tablet');
 
   // Her doz saati ayrı bir kayıt olarak saklanır.
-  final List<TimeOfDay> _saatler = [
-    const TimeOfDay(hour: 8, minute: 0),
-  ];
+  final List<TimeOfDay> _saatler = [const TimeOfDay(hour: 8, minute: 0)];
 
   static const int _maksimumSaat = 3;
 
@@ -166,14 +167,12 @@ class _AddMedicationSheetState
         '${risk.explanation ?? 'Bir etkileşim kuralı eşleşti.'}',
       );
 
-      if (risk.source != null &&
-          risk.source!.trim().isNotEmpty) {
+      if (risk.source != null && risk.source!.trim().isNotEmpty) {
         uyarilar.add('Kaynak: ${risk.source}');
       }
     }
 
-    if (risk.status == RiskStatus.sameIngredient ||
-        risk.sameIngredient) {
+    if (risk.status == RiskStatus.sameIngredient || risk.sameIngredient) {
       uyarilar.add(
         'Aynı etken madde uyarısı\n'
         'Etken madde: ${risk.ingredient ?? 'Belirtilmedi'}\n'
@@ -198,9 +197,7 @@ class _AddMedicationSheetState
     }
 
     if (risk.needsReview) {
-      uyarilar.add(
-        'Etken madde bilgileri inceleme gerektiriyor.',
-      );
+      uyarilar.add('Etken madde bilgileri inceleme gerektiriyor.');
     }
 
     uyarilar.add(
@@ -221,10 +218,7 @@ class _AddMedicationSheetState
       builder: (dialogContext) => AlertDialog(
         title: const Text(
           'İlaç risk değerlendirmesi',
-          style: TextStyle(
-            color: kWarningAmber,
-            fontWeight: FontWeight.w800,
-          ),
+          style: TextStyle(color: kWarningAmber, fontWeight: FontWeight.w800),
         ),
         content: SingleChildScrollView(
           child: Column(
@@ -251,18 +245,14 @@ class _AddMedicationSheetState
               for (final uyari in uyarilar)
                 Padding(
                   padding: const EdgeInsets.only(bottom: 12),
-                  child: Text(
-                    uyari,
-                    style: const TextStyle(fontSize: 15),
-                  ),
+                  child: Text(uyari, style: const TextStyle(fontSize: 15)),
                 ),
             ],
           ),
         ),
         actions: [
           TextButton(
-            onPressed: () =>
-                Navigator.of(dialogContext).pop(false),
+            onPressed: () => Navigator.of(dialogContext).pop(false),
             child: const Text('Vazgeç'),
           ),
           ElevatedButton(
@@ -271,11 +261,8 @@ class _AddMedicationSheetState
               backgroundColor: kBlue,
               foregroundColor: Colors.white,
             ),
-            onPressed: () =>
-                Navigator.of(dialogContext).pop(true),
-            child: const Text(
-              'Bilgilendirildim, listeme ekle',
-            ),
+            onPressed: () => Navigator.of(dialogContext).pop(true),
+            child: const Text('Bilgilendirildim, listeme ekle'),
           ),
         ],
       ),
@@ -296,19 +283,16 @@ class _AddMedicationSheetState
       return;
     }
 
-    if (_saatler.isEmpty ||
-        _saatler.length > _maksimumSaat) {
+    if (_saatler.isEmpty || _saatler.length > _maksimumSaat) {
       setState(() {
         _hata = 'Bir ile üç arasında doz saati seçiniz.';
       });
       return;
     }
 
-    final secilenSaatler =
-        _saatler.map(_saatMetni).toList()..sort();
+    final secilenSaatler = _saatler.map(_saatMetni).toList()..sort();
 
-    if (secilenSaatler.toSet().length !=
-        secilenSaatler.length) {
+    if (secilenSaatler.toSet().length != secilenSaatler.length) {
       setState(() {
         _hata = 'Aynı doz saati birden fazla seçilemez.';
       });
@@ -377,6 +361,8 @@ class _AddMedicationSheetState
             productGtin: widget.result.gtin,
             doseLabel: doz,
             scheduledTimes: secilenSaatler,
+            expiryDate: widget.expiryDate,
+            lotNumber: widget.lotNumber,
           )
           .timeout(const Duration(seconds: 30));
     } catch (_) {
@@ -408,9 +394,7 @@ class _AddMedicationSheetState
 
       messenger.showSnackBar(
         SnackBar(
-          content: Text(
-            sonuc.message ?? 'Bu ilaç listenizde zaten var.',
-          ),
+          content: Text(sonuc.message ?? 'Bu ilaç listenizde zaten var.'),
         ),
       );
 
@@ -428,7 +412,7 @@ class _AddMedicationSheetState
   Widget build(BuildContext context) {
     final etkenMaddeYok =
         widget.result.status == CatalogStatus.degerlendirilmedi ||
-            widget.result.ingredients.isEmpty;
+        widget.result.ingredients.isEmpty;
 
     return PopScope(
       canPop: !_gonderiliyor,
@@ -471,10 +455,7 @@ class _AddMedicationSheetState
                   const SizedBox(height: 4),
                   const Text(
                     'DEMO katalog kaydı',
-                    style: TextStyle(
-                      fontSize: 14,
-                      color: Color(0xFF526783),
-                    ),
+                    style: TextStyle(fontSize: 14, color: Color(0xFF526783)),
                   ),
                 ],
                 if (etkenMaddeYok) ...[
@@ -500,10 +481,7 @@ class _AddMedicationSheetState
                 const SizedBox(height: 20),
                 const Text(
                   'Doz',
-                  style: TextStyle(
-                    fontSize: 16,
-                    fontWeight: FontWeight.w700,
-                  ),
+                  style: TextStyle(fontSize: 16, fontWeight: FontWeight.w700),
                 ),
                 const SizedBox(height: 8),
                 TextField(
@@ -525,19 +503,13 @@ class _AddMedicationSheetState
                 const SizedBox(height: 20),
                 const Text(
                   'Doz saatleri',
-                  style: TextStyle(
-                    fontSize: 16,
-                    fontWeight: FontWeight.w700,
-                  ),
+                  style: TextStyle(fontSize: 16, fontWeight: FontWeight.w700),
                 ),
                 const SizedBox(height: 6),
                 const Text(
                   'Reçetenize uygun 1–3 farklı doz saati seçiniz. '
                   'Doz bilgisi her seçilen saat için geçerlidir.',
-                  style: TextStyle(
-                    fontSize: 14,
-                    color: Color(0xFF526783),
-                  ),
+                  style: TextStyle(fontSize: 14, color: Color(0xFF526783)),
                 ),
                 const SizedBox(height: 12),
 
@@ -559,10 +531,7 @@ class _AddMedicationSheetState
                               onPressed: _gonderiliyor
                                   ? null
                                   : () => _saatSec(i),
-                              icon: const Icon(
-                                Icons.schedule,
-                                size: 24,
-                              ),
+                              icon: const Icon(Icons.schedule, size: 24),
                               label: Text(
                                 _saatMetni(_saatler[i]),
                                 style: const TextStyle(
@@ -575,13 +544,9 @@ class _AddMedicationSheetState
                         ),
                         if (_saatler.length > 1)
                           IconButton(
-                            key: Key(
-                              'add_medication_remove_time_$i',
-                            ),
+                            key: Key('add_medication_remove_time_$i'),
                             tooltip: 'Doz saatini kaldır',
-                            onPressed: _gonderiliyor
-                                ? null
-                                : () => _saatSil(i),
+                            onPressed: _gonderiliyor ? null : () => _saatSil(i),
                             icon: const Icon(
                               Icons.remove_circle_outline,
                               color: Color(0xFFB91C1C),
@@ -594,9 +559,7 @@ class _AddMedicationSheetState
                 if (_saatler.length < _maksimumSaat)
                   OutlinedButton.icon(
                     key: const Key('add_medication_add_time'),
-                    onPressed: _gonderiliyor
-                        ? null
-                        : _saatEkle,
+                    onPressed: _gonderiliyor ? null : _saatEkle,
                     icon: const Icon(Icons.add),
                     label: const Text('Doz saati ekle'),
                   ),

@@ -75,6 +75,8 @@ abstract class MedicationSource {
     required String doseLabel,
     required List<String> scheduledTimes,
     String? pharmacistNote,
+    DateTime? expiryDate,
+    String? lotNumber,
   });
 
   Future<void> setActive(String id, bool active);
@@ -97,7 +99,7 @@ class SupabaseMedicationSource implements MedicationSource {
   /// Ürün adı ve etken maddeler tek sorguda alınır; Merve'nin hatırlatma
   /// planlaması ve Gizem'in "Listeme ekle" akışı aynı veriyi kullanır.
   static const _select =
-      'id,product_gtin,dose_label,scheduled_time,active,pharmacist_note,'
+      'id,product_gtin,dose_label,scheduled_time,active,pharmacist_note,expiry_date,lot_number,'
       'products(display_name,is_demo,product_ingredients(ingredients(display_name,normalized_name)))';
 
   @override
@@ -142,6 +144,8 @@ class SupabaseMedicationSource implements MedicationSource {
     required String doseLabel,
     required List<String> scheduledTimes,
     String? pharmacistNote,
+    DateTime? expiryDate,
+    String? lotNumber,
   }) async {
     final payload = [
       for (final time in scheduledTimes)
@@ -151,6 +155,8 @@ class SupabaseMedicationSource implements MedicationSource {
           'dose_label': doseLabel,
           'scheduled_time': time,
           'pharmacist_note': pharmacistNote,
+          'expiry_date': expiryDate?.toIso8601String().split('T').first,
+          'lot_number': lotNumber,
         },
     ];
 
@@ -189,9 +195,7 @@ class SupabaseMedicationSource implements MedicationSource {
     String medicationId, {
     DateTime? date,
   }) async {
-    final params = <String, dynamic>{
-      'p_patient_medication_id': medicationId,
-    };
+    final params = <String, dynamic>{'p_patient_medication_id': medicationId};
 
     if (date != null) {
       // Sunucu "bugün"ü Türkiye saatiyle kendi hesaplar; tarih yalnızca
@@ -202,10 +206,7 @@ class SupabaseMedicationSource implements MedicationSource {
       params['p_scheduled_date'] = '$y-$m-$d';
     }
 
-    final response = await _client.rpc<dynamic>(
-      'confirm_dose',
-      params: params,
-    );
+    final response = await _client.rpc<dynamic>('confirm_dose', params: params);
 
     if (response is Map) {
       return Map<String, dynamic>.from(response);
@@ -223,14 +224,11 @@ class SupabaseMedicationSource implements MedicationSource {
 /// Hiçbir metot istisna fırlatmaz: her hata bir [MedicationOpStatus] olarak
 /// döner, böylece arayüz "eklendi/onaylandı" demeden önce durumu kontrol eder.
 class MedicationService {
-  static final ValueNotifier<int> medicationsChanged =
-      ValueNotifier<int>(0);
+  static final ValueNotifier<int> medicationsChanged = ValueNotifier<int>(0);
 
-  const MedicationService({
-    MedicationSource? source,
-    String? patientId,
-  }) : _sourceOverride = source,
-       _patientIdOverride = patientId;
+  const MedicationService({MedicationSource? source, String? patientId})
+    : _sourceOverride = source,
+      _patientIdOverride = patientId;
 
   final MedicationSource? _sourceOverride;
 
@@ -274,8 +272,7 @@ class MedicationService {
 
   /// Sunucudan okumaya hazır mı? Testlerde kaynak verildiyse de true döner,
   /// böylece arayüz sunucu modunu Supabase olmadan da gösterebilir.
-  bool get sunucuyaHazir =>
-      _sourceOverride != null || hasSession;
+  bool get sunucuyaHazir => _sourceOverride != null || hasSession;
 
   /// Kaynak yokken dönecek durum: yapılandırma mı eksik, oturum mu yok.
   MedicationOpStatus get _kaynakYokDurumu => isConfigured
@@ -301,9 +298,7 @@ class MedicationService {
   }
 
   /// Hastanın ilaç listesi. Varsayılan olarak yalnızca aktif kayıtlar.
-  Future<MedicationListResult> listMedications({
-    bool activeOnly = true,
-  }) async {
+  Future<MedicationListResult> listMedications({bool activeOnly = true}) async {
     final src = source;
 
     if (src == null) {
@@ -314,9 +309,7 @@ class MedicationService {
     }
 
     try {
-      final rows = await src.fetchMedications(
-        activeOnly: activeOnly,
-      );
+      final rows = await src.fetchMedications(activeOnly: activeOnly);
 
       return MedicationListResult(
         MedicationOpStatus.basarili,
@@ -346,6 +339,8 @@ class MedicationService {
     String? scheduledTime,
     List<String>? scheduledTimes,
     String? pharmacistNote,
+    DateTime? expiryDate,
+    String? lotNumber,
   }) async {
     final src = source;
 
@@ -365,10 +360,7 @@ class MedicationService {
     }
 
     final times = List<String>.of(
-      scheduledTimes ??
-          (scheduledTime != null
-              ? [scheduledTime]
-              : <String>[]),
+      scheduledTimes ?? (scheduledTime != null ? [scheduledTime] : <String>[]),
     );
 
     // En az bir, en fazla üç doz saati seçilebilir.
@@ -413,7 +405,8 @@ class MedicationService {
     if (!mevcut.basarili) {
       return MedicationOpResult(
         mevcut.status,
-        message: mevcut.message ??
+        message:
+            mevcut.message ??
             'Mevcut ilaçlar kontrol edilemedi. İlaç eklenmedi.',
       );
     }
@@ -450,7 +443,9 @@ class MedicationService {
 
       // Mevcut tek dozlu kullanım korunur.
       if (times.length == 1 &&
-          (note == null || note.isEmpty)) {
+          (note == null || note.isEmpty) &&
+          expiryDate == null &&
+          lotNumber == null) {
         final row = await src.insertMedication(
           patientId: patientId,
           productGtin: productGtin,
@@ -466,8 +461,9 @@ class MedicationService {
           productGtin: productGtin,
           doseLabel: doseLabel,
           scheduledTimes: times,
-          pharmacistNote:
-              note == null || note.isEmpty ? null : note,
+          pharmacistNote: note == null || note.isEmpty ? null : note,
+          expiryDate: expiryDate,
+          lotNumber: lotNumber,
         );
       }
 
@@ -481,8 +477,7 @@ class MedicationService {
         );
       }
 
-      final medications =
-          rows.map(PatientMedication.fromJson).toList();
+      final medications = rows.map(PatientMedication.fromJson).toList();
 
       // Hatırlatma ve hasta listesi yalnızca bir kez bilgilendirilir.
       medicationsChanged.value++;
@@ -494,18 +489,12 @@ class MedicationService {
     } catch (e) {
       debugPrint('İlaç ekleme işlemi doğrulanamadı: $e');
 
-      return MedicationOpResult(
-        _hataDurumu(e),
-        message: mapMedicationError(e),
-      );
+      return MedicationOpResult(_hataDurumu(e), message: mapMedicationError(e));
     }
   }
 
   /// İlacı pasife alır (silmez). Doz geçmişi korunur.
-  Future<MedicationOpResult> setActive(
-    String id,
-    bool active,
-  ) async {
+  Future<MedicationOpResult> setActive(String id, bool active) async {
     final src = source;
 
     if (src == null) {
@@ -520,16 +509,11 @@ class MedicationService {
 
       medicationsChanged.value++;
 
-      return const MedicationOpResult(
-        MedicationOpStatus.basarili,
-      );
+      return const MedicationOpResult(MedicationOpStatus.basarili);
     } catch (e) {
       debugPrint('İlaç durumu değiştirilemedi: $e');
 
-      return MedicationOpResult(
-        _hataDurumu(e),
-        message: mapMedicationError(e),
-      );
+      return MedicationOpResult(_hataDurumu(e), message: mapMedicationError(e));
     }
   }
 
@@ -542,9 +526,7 @@ class MedicationService {
     if (src == null) {
       return MedicationOpResult(
         _kaynakYokDurumu,
-        message: _kaynakYokMesaji(
-          'Saat değişikliği kaydedilmedi.',
-        ),
+        message: _kaynakYokMesaji('Saat değişikliği kaydedilmedi.'),
       );
     }
 
@@ -558,10 +540,7 @@ class MedicationService {
     }
 
     try {
-      final updated = await src.setScheduledTime(
-        id,
-        scheduledTime,
-      );
+      final updated = await src.setScheduledTime(id, scheduledTime);
 
       if (!updated) {
         return const MedicationOpResult(
@@ -572,16 +551,11 @@ class MedicationService {
 
       medicationsChanged.value++;
 
-      return const MedicationOpResult(
-        MedicationOpStatus.basarili,
-      );
+      return const MedicationOpResult(MedicationOpStatus.basarili);
     } catch (e) {
       debugPrint('Hatırlatma saati değiştirilemedi: $e');
 
-      return MedicationOpResult(
-        _hataDurumu(e),
-        message: mapMedicationError(e),
-      );
+      return MedicationOpResult(_hataDurumu(e), message: mapMedicationError(e));
     }
   }
 
@@ -598,21 +572,14 @@ class MedicationService {
     if (src == null) {
       return MedicationOpResult(
         _kaynakYokDurumu,
-        message: _kaynakYokMesaji(
-          'Doz onayı sunucuya gönderilmedi.',
-        ),
+        message: _kaynakYokMesaji('Doz onayı sunucuya gönderilmedi.'),
       );
     }
 
     try {
-      await src.confirmDose(
-        medicationId,
-        date: date,
-      );
+      await src.confirmDose(medicationId, date: date);
 
-      return const MedicationOpResult(
-        MedicationOpStatus.basarili,
-      );
+      return const MedicationOpResult(MedicationOpStatus.basarili);
     } catch (e) {
       debugPrint('Doz onaylanamadı: $e');
 
@@ -629,10 +596,7 @@ class MedicationService {
         );
       }
 
-      return MedicationOpResult(
-        _hataDurumu(e),
-        message: mapMedicationError(e),
-      );
+      return MedicationOpResult(_hataDurumu(e), message: mapMedicationError(e));
     }
   }
 
@@ -673,8 +637,7 @@ class MedicationService {
       return 'Bu işlem için oturum gerekiyor; işlem tamamlanmadı.';
     }
 
-    if (lower.contains('foreign key') ||
-        lower.contains('23503')) {
+    if (lower.contains('foreign key') || lower.contains('23503')) {
       return 'Ürün katalogda bulunamadı; ilaç eklenmedi.';
     }
 

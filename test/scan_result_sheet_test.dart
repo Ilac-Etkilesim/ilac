@@ -1,15 +1,17 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:ilac_yakinlik_takip/core/gs1_parser.dart';
 import 'package:ilac_yakinlik_takip/services/catalog_service.dart';
 import 'package:ilac_yakinlik_takip/ui/scan_result_sheet.dart';
 
 void main() {
-  Widget createTestWidget(CatalogResult result, {VoidCallback? onRetry}) {
+  Widget createTestWidget(CatalogResult result, {VoidCallback? onRetry, Gs1ScanResult? scanResult}) {
     return MaterialApp(
       home: Scaffold(
         body: ScanResultSheet(
           result: result,
           onRetry: onRetry,
+          scanResult: scanResult,
         ),
       ),
     );
@@ -186,5 +188,157 @@ void main() {
         }
       }
     });
+  });
+
+  // Issue #76 - SKT ve lot bilgileri widget testleri.
+  group('ScanResultSheet SKT ve Lot Testleri', () {
+    const result = CatalogResult(
+      status: CatalogStatus.bulundu,
+      gtin: '99990000000008',
+      productName: 'Örnek İlaç A',
+      ingredients: [
+        CatalogIngredient(name: 'DEMO_ETKEN_A'),
+      ],
+    );
+
+    testWidgets(
+      '7. Elle GTIN girişinde kutu bilgileri gösterilmez',
+      (tester) async {
+        final manualCode = normalizeManualGtin('99990000000008');
+        expect(manualCode, isNotNull);
+
+        final scan = parseGs1DataMatrix(manualCode);
+        expect(scan, isNotNull);
+        expect(scan!.expiryDate, isNull);
+        expect(scan.lotNumber, isNull);
+
+        await tester.pumpWidget(
+          createTestWidget(result, scanResult: scan),
+        );
+
+        expect(
+          find.byKey(const Key('scan_package_info')),
+          findsNothing,
+        );
+        expect(find.text('Kutu bilgileri'), findsNothing);
+        expect(find.textContaining('Okunamadı'), findsNothing);
+        expect(find.textContaining('Karekodda yok'), findsNothing);
+      },
+    );
+
+    testWidgets(
+      '8. Yalnızca SKT varsa lot alanında Karekodda yok gösterilir',
+      (tester) async {
+        final scan = Gs1ScanResult(
+          gtin: '99990000000008',
+          expiryDate: DateTime(2099, 6, 30),
+        );
+
+        await tester.pumpWidget(
+          createTestWidget(result, scanResult: scan),
+        );
+
+        expect(
+          find.byKey(const Key('scan_package_info')),
+          findsOneWidget,
+        );
+        expect(
+          find.text('Son kullanma tarihi: 30.06.2099'),
+          findsOneWidget,
+        );
+        expect(
+          find.text('Lot / Parti: Karekodda yok'),
+          findsOneWidget,
+        );
+      },
+    );
+
+    testWidgets(
+      '9. Yalnızca lot varsa SKT alanında Karekodda yok gösterilir',
+      (tester) async {
+        const scan = Gs1ScanResult(
+          gtin: '99990000000008',
+          lotNumber: 'LOT12345',
+        );
+
+        await tester.pumpWidget(
+          createTestWidget(result, scanResult: scan),
+        );
+
+        expect(
+          find.byKey(const Key('scan_package_info')),
+          findsOneWidget,
+        );
+        expect(
+          find.text('Son kullanma tarihi: Karekodda yok'),
+          findsOneWidget,
+        );
+        expect(
+          find.text('Lot / Parti: LOT12345'),
+          findsOneWidget,
+        );
+      },
+    );
+
+    testWidgets(
+      '10. SKT ve lot bilgileri birlikte gösterilir',
+      (tester) async {
+        final scan = Gs1ScanResult(
+          gtin: '99990000000008',
+          expiryDate: DateTime(2099, 12, 31),
+          lotNumber: 'PARTI456',
+        );
+
+        await tester.pumpWidget(
+          createTestWidget(result, scanResult: scan),
+        );
+
+        expect(
+          find.byKey(const Key('scan_package_info')),
+          findsOneWidget,
+        );
+        expect(
+          find.text('Son kullanma tarihi: 31.12.2099'),
+          findsOneWidget,
+        );
+        expect(
+          find.text('Lot / Parti: PARTI456'),
+          findsOneWidget,
+        );
+        expect(find.textContaining('Karekodda yok'), findsNothing);
+        expect(
+          find.text('Son kullanma tarihi geçmiş görünüyor.'),
+          findsNothing,
+        );
+      },
+    );
+
+    testWidgets(
+      '11. Tarihi geçmiş ilaç için eczacıya danışma uyarısı gösterilir',
+      (tester) async {
+        final scan = Gs1ScanResult(
+          gtin: '99990000000008',
+          expiryDate: DateTime(2020, 1, 1),
+          lotNumber: 'ESKI123',
+        );
+
+        await tester.pumpWidget(
+          createTestWidget(result, scanResult: scan),
+        );
+
+        expect(
+          find.text('Son kullanma tarihi geçmiş görünüyor.'),
+          findsOneWidget,
+        );
+        expect(
+          find.text('Kullanmadan önce eczacınıza danışın.'),
+          findsOneWidget,
+        );
+        expect(
+          find.textContaining('Bu ilacı kullanmayın'),
+          findsNothing,
+        );
+      },
+    );
   });
 }

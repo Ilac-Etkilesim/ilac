@@ -16,6 +16,8 @@ class PatientMedication {
     this.active = true,
     this.isDemo = false,
     this.pharmacistNote,
+    this.expiryDate,
+    this.lotNumber,
   });
 
   /// `patient_medications.id` — `confirm_dose` bu değeri ister.
@@ -46,6 +48,8 @@ class PatientMedication {
   /// Risk değerlendirmesi tamamlanamadığında kaydedilen eczacı uyarısı.
   /// Uyarı yoksa null olabilir.
   final String? pharmacistNote;
+  final DateTime? expiryDate;
+  final String? lotNumber;
 
   /// Bildirim kimliği olarak kullanılacak **kararlı** tam sayı.
   ///
@@ -84,7 +88,9 @@ class PatientMedication {
   /// PostgREST'in iç içe `products(...)` biçiminde döndürdüğü satırı çevirir.
   factory PatientMedication.fromJson(Map<String, dynamic> json) {
     final product = json['products'];
-    final productMap = product is Map ? Map<String, dynamic>.from(product) : null;
+    final productMap = product is Map
+        ? Map<String, dynamic>.from(product)
+        : null;
 
     final names = <String>[];
     final seen = <String>{};
@@ -119,6 +125,8 @@ class PatientMedication {
       active: json['active'] != false,
       isDemo: productMap?['is_demo'] == true,
       pharmacistNote: json['pharmacist_note'] as String?,
+      expiryDate: DateTime.tryParse(json['expiry_date'] as String? ?? ''),
+      lotNumber: json['lot_number'] as String?,
     );
   }
 }

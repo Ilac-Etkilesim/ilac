@@ -37,6 +37,8 @@ class DoseItem {
     this.medicationId,
     this.isDemo = false,
     this.pharmacistNote,
+    this.expiryDate,
+    this.lotNumber,
     this.taken = false,
     this.serverConfirmed = false,
   });
@@ -57,6 +59,8 @@ class DoseItem {
   /// Katalog kaydı DEMO ürün olarak işaretliyse true.
   final bool isDemo;
   final String? pharmacistNote;
+  final DateTime? expiryDate;
+  final String? lotNumber;
 
   /// Bu cihazda alındı olarak işaretlendi mi.
   bool taken;
@@ -94,6 +98,8 @@ class DoseItem {
       medicationId: medication.id,
       isDemo: medication.isDemo,
       pharmacistNote: medication.pharmacistNote,
+      expiryDate: medication.expiryDate,
+      lotNumber: medication.lotNumber,
     );
   }
 }
@@ -874,6 +880,45 @@ class _PatientPageState extends State<PatientPage> {
                     const Text(
                       'DEMO ürün kaydı',
                       style: TextStyle(fontSize: 13, color: Color(0xFF526783)),
+                    ),
+                  if (dose.expiryDate != null || dose.lotNumber != null)
+                    ExpansionTile(
+                      key: ValueKey('package_details_${dose.localId}'),
+                      tilePadding: EdgeInsets.zero,
+                      title: const Text('İlaç detayları'),
+                      children: [
+                        if (dose.expiryDate != null)
+                          ListTile(
+                            title: const Text('Son kullanma tarihi'),
+                            subtitle: Text(
+                              '${dose.expiryDate!.day.toString().padLeft(2, '0')}.'
+                              '${dose.expiryDate!.month.toString().padLeft(2, '0')}.'
+                              '${dose.expiryDate!.year}',
+                            ),
+                          ),
+                        if (dose.lotNumber != null)
+                          ListTile(
+                            title: const Text('Lot / Parti numarası'),
+                            subtitle: Text(dose.lotNumber!),
+                          ),
+                        if (dose.expiryDate != null &&
+                            dose.expiryDate!.isBefore(
+                              DateUtils.dateOnly(DateTime.now()),
+                            ))
+                          const ListTile(
+                            leading: Icon(
+                              Icons.warning_amber,
+                              color: Colors.red,
+                            ),
+                            title: Text(
+                              'Son kullanma tarihi geçmiş görünüyor.',
+                              style: TextStyle(color: Colors.red),
+                            ),
+                            subtitle: Text(
+                              'Kullanmadan önce eczacınıza danışın.',
+                            ),
+                          ),
+                      ],
                     ),
                   if (dose.pharmacistNote != null &&
                       dose.pharmacistNote!.trim().isNotEmpty)

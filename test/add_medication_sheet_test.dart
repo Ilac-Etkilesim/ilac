@@ -96,6 +96,8 @@ class FakeAddSource implements MedicationSource {
     required String doseLabel,
     required List<String> scheduledTimes,
     String? pharmacistNote,
+    DateTime? expiryDate,
+    String? lotNumber,
   }) async {
     eklemeSayisi++;
     if (insertError != null) throw insertError!;
@@ -108,6 +110,8 @@ class FakeAddSource implements MedicationSource {
           'dose_label': doseLabel,
           'scheduled_time': time,
           'pharmacist_note': pharmacistNote,
+          'expiry_date': expiryDate?.toIso8601String().split('T').first,
+          'lot_number': lotNumber,
         },
     ];
     eklenen = payload.isEmpty ? null : payload.first;
@@ -133,10 +137,7 @@ class FakeAddSource implements MedicationSource {
   Future<void> setActive(String id, bool active) async {}
 
   @override
-  Future<bool> setScheduledTime(
-    String id,
-    String scheduledTime,
-  ) async {
+  Future<bool> setScheduledTime(String id, String scheduledTime) async {
     return true;
   }
 
@@ -160,6 +161,8 @@ Future<void> sayfayiAc(
   required MedicationService service,
   CatalogResult result = bulunduSonuc,
   FakeRiskSource? riskSource,
+  DateTime? expiryDate,
+  String? lotNumber,
 }) async {
   await tester.pumpWidget(
     MaterialApp(
@@ -171,6 +174,8 @@ Future<void> sayfayiAc(
                 context,
                 result: result,
                 medicationService: service,
+                expiryDate: expiryDate,
+                lotNumber: lotNumber,
                 riskService: RiskService(
                   source: riskSource ?? FakeRiskSource(),
                 ),
@@ -189,9 +194,7 @@ Future<void> sayfayiAc(
 
 /// Listeme ekle düğmesine basarak risk sorgusunu başlatır.
 Future<void> riskKontrolunuBaslat(WidgetTester tester) async {
-  final dugme = find.byKey(
-    const Key('add_medication_submit_button'),
-  );
+  final dugme = find.byKey(const Key('add_medication_submit_button'));
 
   await tester.ensureVisible(dugme);
   await tester.tap(dugme);
@@ -200,9 +203,7 @@ Future<void> riskKontrolunuBaslat(WidgetTester tester) async {
 
 /// Risk uyarısını onaylar ve kayıt aşamasına geçer.
 Future<void> riskOnayla(WidgetTester tester) async {
-  final dugme = find.byKey(
-    const Key('add_medication_risk_confirm'),
-  );
+  final dugme = find.byKey(const Key('add_medication_risk_confirm'));
 
   expect(dugme, findsOneWidget);
 
@@ -246,6 +247,8 @@ class HangingAddSource extends FakeAddSource {
     required String doseLabel,
     required List<String> scheduledTimes,
     String? pharmacistNote,
+    DateTime? expiryDate,
+    String? lotNumber,
   }) {
     eklemeSayisi++;
     return Completer<List<Map<String, dynamic>>>().future;
@@ -308,615 +311,549 @@ void main() {
     });
   });
 
+
+    group('Issue #76 - SKT ve lot kayit testleri', () {
+    testWidgets('SKT ve lot birlikte kaydedilir', (tester) async {
+      final kaynak = FakeAddSource();
+
+      await sayfayiAc(
+        tester,
+        service: MedicationService(
+          source: kaynak,
+          patientId: 'h-1',
+        ),
+        expiryDate: DateTime(2099, 6, 30),
+        lotNumber: 'LOT12345',
+      );
+
+      await ilaciEkle(tester);
+
+      expect(kaynak.eklemeSayisi, 1);
+      expect(kaynak.eklenen, isNotNull);
+      expect(kaynak.eklenen!['expiry_date'], '2099-06-30');
+      expect(kaynak.eklenen!['lot_number'], 'LOT12345');
+    });
+
+    testWidgets('Yalnizca SKT kaydedilebilir', (tester) async {
+      final kaynak = FakeAddSource();
+
+      await sayfayiAc(
+        tester,
+        service: MedicationService(
+          source: kaynak,
+          patientId: 'h-1',
+        ),
+        expiryDate: DateTime(2099, 12, 31),
+      );
+
+      await ilaciEkle(tester);
+
+      expect(kaynak.eklemeSayisi, 1);
+      expect(kaynak.eklenen, isNotNull);
+      expect(kaynak.eklenen!['expiry_date'], '2099-12-31');
+      expect(kaynak.eklenen!['lot_number'], isNull);
+    });
+
+    testWidgets('Yalnizca lot kaydedilebilir', (tester) async {
+      final kaynak = FakeAddSource();
+
+      await sayfayiAc(
+        tester,
+        service: MedicationService(
+          source: kaynak,
+          patientId: 'h-1',
+        ),
+        lotNumber: 'PARTI456',
+      );
+
+      await ilaciEkle(tester);
+
+      expect(kaynak.eklemeSayisi, 1);
+      expect(kaynak.eklenen, isNotNull);
+      expect(kaynak.eklenen!['expiry_date'], isNull);
+      expect(kaynak.eklenen!['lot_number'], 'PARTI456');
+    });
+
+    testWidgets('SKT ve lot olmadan ilac kaydedilebilir', (tester) async {
+      final kaynak = FakeAddSource();
+
+      await sayfayiAc(
+        tester,
+        service: MedicationService(
+          source: kaynak,
+          patientId: 'h-1',
+        ),
+      );
+
+      await ilaciEkle(tester);
+
+      expect(kaynak.eklemeSayisi, 1);
+      expect(kaynak.eklenen, isNotNull);
+      expect(kaynak.eklenen!['expiry_date'], isNull);
+      expect(kaynak.eklenen!['lot_number'], isNull);
+    });
+  });
   group('Listeme ekle — form', () {
-    testWidgets(
-      'Ürün adı, doz ve saat alanları gösterilir',
-      (tester) async {
-        await sayfayiAc(
-          tester,
-          service: MedicationService(
-            source: FakeAddSource(),
-            patientId: 'h-1',
-          ),
-        );
+    testWidgets('Ürün adı, doz ve saat alanları gösterilir', (tester) async {
+      await sayfayiAc(
+        tester,
+        service: MedicationService(source: FakeAddSource(), patientId: 'h-1'),
+      );
 
-        expect(find.text('Listeme ekle'), findsWidgets);
-        expect(find.text('Örnek Ürün A'), findsOneWidget);
-        expect(find.text('DEMO katalog kaydı'), findsOneWidget);
-        expect(
-          find.byKey(const Key('add_medication_dose_field')),
-          findsOneWidget,
-        );
-        expect(find.text('08:00'), findsOneWidget);
-      },
-    );
+      expect(find.text('Listeme ekle'), findsWidgets);
+      expect(find.text('Örnek Ürün A'), findsOneWidget);
+      expect(find.text('DEMO katalog kaydı'), findsOneWidget);
+      expect(
+        find.byKey(const Key('add_medication_dose_field')),
+        findsOneWidget,
+      );
+      expect(find.text('08:00'), findsOneWidget);
+    });
 
-    testWidgets(
-      'Doz boş bırakılırsa sunucuya gidilmez',
-      (tester) async {
-        final kaynak = FakeAddSource();
-        final riskKaynak = FakeRiskSource();
+    testWidgets('Doz boş bırakılırsa sunucuya gidilmez', (tester) async {
+      final kaynak = FakeAddSource();
+      final riskKaynak = FakeRiskSource();
 
-        await sayfayiAc(
-          tester,
-          service: MedicationService(
-            source: kaynak,
-            patientId: 'h-1',
-          ),
-          riskSource: riskKaynak,
-        );
+      await sayfayiAc(
+        tester,
+        service: MedicationService(source: kaynak, patientId: 'h-1'),
+        riskSource: riskKaynak,
+      );
 
-        await tester.enterText(
-          find.byKey(const Key('add_medication_dose_field')),
-          '   ',
-        );
+      await tester.enterText(
+        find.byKey(const Key('add_medication_dose_field')),
+        '   ',
+      );
 
-        await riskKontrolunuBaslat(tester);
+      await riskKontrolunuBaslat(tester);
 
-        expect(
-          find.textContaining('Doz bilgisini yazınız'),
-          findsOneWidget,
-        );
-        expect(kaynak.eklenen, isNull);
-        expect(kaynak.eklemeSayisi, 0);
-        expect(riskKaynak.sorguSayisi, 0);
-      },
-    );
+      expect(find.textContaining('Doz bilgisini yazınız'), findsOneWidget);
+      expect(kaynak.eklenen, isNull);
+      expect(kaynak.eklemeSayisi, 0);
+      expect(riskKaynak.sorguSayisi, 0);
+    });
 
-    testWidgets(
-      'Etken madde kayıtlı değilse uyarı gösterilir',
-      (tester) async {
-        await sayfayiAc(
-          tester,
-          service: MedicationService(
-            source: FakeAddSource(),
-            patientId: 'h-1',
-          ),
-          result: const CatalogResult(
-            status: CatalogStatus.degerlendirilmedi,
-            gtin: '99990000000008',
-            productName: 'Örnek Ürün A',
-          ),
-        );
+    testWidgets('Etken madde kayıtlı değilse uyarı gösterilir', (tester) async {
+      await sayfayiAc(
+        tester,
+        service: MedicationService(source: FakeAddSource(), patientId: 'h-1'),
+        result: const CatalogResult(
+          status: CatalogStatus.degerlendirilmedi,
+          gtin: '99990000000008',
+          productName: 'Örnek Ürün A',
+        ),
+      );
 
-        expect(
-          find.textContaining('etkileşim kontrolü tamamlanamaz'),
-          findsOneWidget,
-        );
+      expect(
+        find.textContaining('etkileşim kontrolü tamamlanamaz'),
+        findsOneWidget,
+      );
 
-        expect(
-          find.byKey(const Key('add_medication_submit_button')),
-          findsOneWidget,
-        );
-      },
-    );
+      expect(
+        find.byKey(const Key('add_medication_submit_button')),
+        findsOneWidget,
+      );
+    });
   });
 
   group('Listeme ekle — sonuç', () {
-    testWidgets(
-      'Başarılı eklemede sunucuya doğru veri gider',
-      (tester) async {
-        final kaynak = FakeAddSource();
+    testWidgets('Başarılı eklemede sunucuya doğru veri gider', (tester) async {
+      final kaynak = FakeAddSource();
 
-        await sayfayiAc(
-          tester,
-          service: MedicationService(
-            source: kaynak,
-            patientId: 'hasta-9',
-          ),
-        );
+      await sayfayiAc(
+        tester,
+        service: MedicationService(source: kaynak, patientId: 'hasta-9'),
+      );
 
-        await tester.enterText(
-          find.byKey(const Key('add_medication_dose_field')),
-          '2 tablet',
-        );
+      await tester.enterText(
+        find.byKey(const Key('add_medication_dose_field')),
+        '2 tablet',
+      );
 
-        await ilaciEkle(tester);
+      await ilaciEkle(tester);
 
-        expect(kaynak.eklenen, isNotNull);
-        expect(kaynak.eklenen!['patient_id'], 'hasta-9');
-        expect(kaynak.eklenen!['product_gtin'], '99990000000008');
-        expect(kaynak.eklenen!['dose_label'], '2 tablet');
-        expect(kaynak.eklenen!['scheduled_time'], '08:00');
-        expect(kaynak.eklemeSayisi, 1);
+      expect(kaynak.eklenen, isNotNull);
+      expect(kaynak.eklenen!['patient_id'], 'hasta-9');
+      expect(kaynak.eklenen!['product_gtin'], '99990000000008');
+      expect(kaynak.eklenen!['dose_label'], '2 tablet');
+      expect(kaynak.eklenen!['scheduled_time'], '08:00');
+      expect(kaynak.eklemeSayisi, 1);
 
-        expect(
-          find.byKey(const Key('add_medication_submit_button')),
-          findsNothing,
-        );
-      },
-    );
+      expect(
+        find.byKey(const Key('add_medication_submit_button')),
+        findsNothing,
+      );
+    });
 
-    testWidgets(
-      'Aynı ürün ve saat zaten ekliyse ikinci kayıt oluşturulmaz',
-      (tester) async {
-        final kaynak = FakeAddSource(
-          mevcutSatirlar: [
-            {
-              'id': 'var-1',
-              'product_gtin': '99990000000008',
-              'dose_label': '1 tablet',
-              'scheduled_time': '08:00:00',
-              'active': true,
-            },
-          ],
-        );
+    testWidgets('Aynı ürün ve saat zaten ekliyse ikinci kayıt oluşturulmaz', (
+      tester,
+    ) async {
+      final kaynak = FakeAddSource(
+        mevcutSatirlar: [
+          {
+            'id': 'var-1',
+            'product_gtin': '99990000000008',
+            'dose_label': '1 tablet',
+            'scheduled_time': '08:00:00',
+            'active': true,
+          },
+        ],
+      );
 
-        await sayfayiAc(
-          tester,
-          service: MedicationService(
-            source: kaynak,
-            patientId: 'h-1',
-          ),
-        );
+      await sayfayiAc(
+        tester,
+        service: MedicationService(source: kaynak, patientId: 'h-1'),
+      );
 
-        await ilaciEkle(tester);
+      await ilaciEkle(tester);
 
-        expect(kaynak.eklenen, isNull);
-        expect(kaynak.eklemeSayisi, 0);
-        expect(
-          find.textContaining('listenizde zaten var'),
-          findsOneWidget,
-        );
-      },
-    );
+      expect(kaynak.eklenen, isNull);
+      expect(kaynak.eklemeSayisi, 0);
+      expect(find.textContaining('listenizde zaten var'), findsOneWidget);
+    });
 
-    testWidgets(
-      'Ağ hatasında eklendi denmez, form açık kalır',
-      (tester) async {
-        final kaynak = FakeAddSource(
-          insertError: Exception(
-            'SocketException: Failed host lookup',
-          ),
-        );
+    testWidgets('Ağ hatasında eklendi denmez, form açık kalır', (tester) async {
+      final kaynak = FakeAddSource(
+        insertError: Exception('SocketException: Failed host lookup'),
+      );
 
-        await sayfayiAc(
-          tester,
-          service: MedicationService(
-            source: kaynak,
-            patientId: 'h-1',
-          ),
-        );
+      await sayfayiAc(
+        tester,
+        service: MedicationService(source: kaynak, patientId: 'h-1'),
+      );
 
-        await ilaciEkle(tester);
+      await ilaciEkle(tester);
 
-        expect(
-          find.textContaining('Sunucuya bağlanılamadı'),
-          findsOneWidget,
-        );
-        expect(
-          find.textContaining('işlem tamamlanmadı'),
-          findsOneWidget,
-        );
-        expect(
-          find.byKey(const Key('add_medication_submit_button')),
-          findsOneWidget,
-        );
-        expect(kaynak.eklenen, isNull);
-      },
-    );
+      expect(find.textContaining('Sunucuya bağlanılamadı'), findsOneWidget);
+      expect(find.textContaining('işlem tamamlanmadı'), findsOneWidget);
+      expect(
+        find.byKey(const Key('add_medication_submit_button')),
+        findsOneWidget,
+      );
+      expect(kaynak.eklenen, isNull);
+    });
 
-    testWidgets(
-      'Sunucu kaydı doğrulamazsa eklendi denmez',
-      (tester) async {
-        final kaynak = FakeAddSource(
-          insertSonucNull: true,
-        );
+    testWidgets('Sunucu kaydı doğrulamazsa eklendi denmez', (tester) async {
+      final kaynak = FakeAddSource(insertSonucNull: true);
 
-        await sayfayiAc(
-          tester,
-          service: MedicationService(
-            source: kaynak,
-            patientId: 'h-1',
-          ),
-        );
+      await sayfayiAc(
+        tester,
+        service: MedicationService(source: kaynak, patientId: 'h-1'),
+      );
 
-        await ilaciEkle(tester);
+      await ilaciEkle(tester);
 
-        expect(
-          find.textContaining('Sunucu tüm kayıtları doğrulamadı'),
-          findsOneWidget,
-        );
+      expect(
+        find.textContaining('Sunucu tüm kayıtları doğrulamadı'),
+        findsOneWidget,
+      );
 
-        expect(
-          find.byKey(const Key('add_medication_submit_button')),
-          findsOneWidget,
-        );
-      },
-    );
+      expect(
+        find.byKey(const Key('add_medication_submit_button')),
+        findsOneWidget,
+      );
+    });
   });
 
   // S5-03 - Issue #62 için yeni risk kontrolü testleri.
   group('Listeme ekle — risk kontrolü ve kullanıcı onayı', () {
-    testWidgets(
-      'Kayıttan önce güncel GTIN risk sorgusu yapılır',
-      (tester) async {
-        final kaynak = FakeAddSource();
-        final riskKaynak = FakeRiskSource();
+    testWidgets('Kayıttan önce güncel GTIN risk sorgusu yapılır', (
+      tester,
+    ) async {
+      final kaynak = FakeAddSource();
+      final riskKaynak = FakeRiskSource();
 
-        await sayfayiAc(
-          tester,
-          service: MedicationService(
-            source: kaynak,
-            patientId: 'h-1',
-          ),
-          riskSource: riskKaynak,
-        );
+      await sayfayiAc(
+        tester,
+        service: MedicationService(source: kaynak, patientId: 'h-1'),
+        riskSource: riskKaynak,
+      );
 
-        await riskKontrolunuBaslat(tester);
+      await riskKontrolunuBaslat(tester);
 
-        expect(riskKaynak.sorguSayisi, 1);
-        expect(
-          riskKaynak.sorgulananGtin,
-          '99990000000008',
-        );
+      expect(riskKaynak.sorguSayisi, 1);
+      expect(riskKaynak.sorgulananGtin, '99990000000008');
 
-        // Onay verilmeden kayıt yapılmamalı.
-        expect(kaynak.eklemeSayisi, 0);
+      // Onay verilmeden kayıt yapılmamalı.
+      expect(kaynak.eklemeSayisi, 0);
 
-        expect(
-          find.text('Bilgilendirildim, listeme ekle'),
-          findsOneWidget,
-        );
+      expect(find.text('Bilgilendirildim, listeme ekle'), findsOneWidget);
 
-        await riskOnayla(tester);
+      await riskOnayla(tester);
 
-        expect(kaynak.eklemeSayisi, 1);
-        expect(kaynak.eklenen, isNotNull);
-      },
-    );
+      expect(kaynak.eklemeSayisi, 1);
+      expect(kaynak.eklenen, isNotNull);
+    });
 
-    testWidgets(
-      'Etkileşim bulunduğunda açıklama gösterilir',
-      (tester) async {
-        final kaynak = FakeAddSource();
+    testWidgets('Etkileşim bulunduğunda açıklama gösterilir', (tester) async {
+      final kaynak = FakeAddSource();
 
-        final riskKaynak = FakeRiskSource(
-          response: {
-            'status': 'risk_found',
-            'severity': 'major',
-            'explanation': 'Örnek etkileşim uyarısı.',
-            'source': 'Test kaynağı',
-          },
-        );
+      final riskKaynak = FakeRiskSource(
+        response: {
+          'status': 'risk_found',
+          'severity': 'major',
+          'explanation': 'Örnek etkileşim uyarısı.',
+          'source': 'Test kaynağı',
+        },
+      );
 
-        await sayfayiAc(
-          tester,
-          service: MedicationService(
-            source: kaynak,
-            patientId: 'h-1',
-          ),
-          riskSource: riskKaynak,
-        );
+      await sayfayiAc(
+        tester,
+        service: MedicationService(source: kaynak, patientId: 'h-1'),
+        riskSource: riskKaynak,
+      );
 
-        await riskKontrolunuBaslat(tester);
+      await riskKontrolunuBaslat(tester);
 
-        expect(
-          find.textContaining('Örnek etkileşim uyarısı'),
-          findsOneWidget,
-        );
-        expect(
-          find.textContaining('Test kaynağı'),
-          findsOneWidget,
-        );
+      expect(find.textContaining('Örnek etkileşim uyarısı'), findsOneWidget);
+      expect(find.textContaining('Test kaynağı'), findsOneWidget);
 
-        expect(kaynak.eklemeSayisi, 0);
+      expect(kaynak.eklemeSayisi, 0);
 
-        await riskOnayla(tester);
+      await riskOnayla(tester);
 
-        expect(kaynak.eklemeSayisi, 1);
-      },
-    );
+      expect(kaynak.eklemeSayisi, 1);
+    });
 
-    testWidgets(
-      'Aynı etken madde bulunduğunda ayrı uyarı gösterilir',
-      (tester) async {
-        final kaynak = FakeAddSource();
+    testWidgets('Aynı etken madde bulunduğunda ayrı uyarı gösterilir', (
+      tester,
+    ) async {
+      final kaynak = FakeAddSource();
 
-        final riskKaynak = FakeRiskSource(
-          response: {
-            'status': 'same_ingredient',
-            'same_ingredient': true,
-            'ingredient': 'Parasetamol',
-            'existing_product': 'Örnek Ürün B',
-          },
-        );
+      final riskKaynak = FakeRiskSource(
+        response: {
+          'status': 'same_ingredient',
+          'same_ingredient': true,
+          'ingredient': 'Parasetamol',
+          'existing_product': 'Örnek Ürün B',
+        },
+      );
 
-        await sayfayiAc(
-          tester,
-          service: MedicationService(
-            source: kaynak,
-            patientId: 'h-1',
-          ),
-          riskSource: riskKaynak,
-        );
+      await sayfayiAc(
+        tester,
+        service: MedicationService(source: kaynak, patientId: 'h-1'),
+        riskSource: riskKaynak,
+      );
 
-        await riskKontrolunuBaslat(tester);
+      await riskKontrolunuBaslat(tester);
 
-        expect(
-          find.textContaining('Aynı etken madde uyarısı'),
-          findsOneWidget,
-        );
+      expect(find.textContaining('Aynı etken madde uyarısı'), findsOneWidget);
 
-        expect(
-          find.textContaining('Parasetamol'),
-          findsOneWidget,
-        );
+      expect(find.textContaining('Parasetamol'), findsOneWidget);
 
-        expect(kaynak.eklemeSayisi, 0);
+      expect(kaynak.eklemeSayisi, 0);
 
-        await riskOnayla(tester);
+      await riskOnayla(tester);
 
-        expect(kaynak.eklemeSayisi, 1);
-      },
-    );
+      expect(kaynak.eklemeSayisi, 1);
+    });
 
-    testWidgets(
-      'Etkileşim ve aynı etken madde birlikte gösterilir',
-      (tester) async {
-        final kaynak = FakeAddSource();
+    testWidgets('Etkileşim ve aynı etken madde birlikte gösterilir', (
+      tester,
+    ) async {
+      final kaynak = FakeAddSource();
 
-        final riskKaynak = FakeRiskSource(
-          response: {
-            'status': 'risk_found',
-            'severity': 'major',
-            'explanation': 'Örnek etkileşim uyarısı.',
-            'same_ingredient': true,
-            'ingredient': 'Parasetamol',
-            'existing_product': 'Örnek Ürün B',
-          },
-        );
+      final riskKaynak = FakeRiskSource(
+        response: {
+          'status': 'risk_found',
+          'severity': 'major',
+          'explanation': 'Örnek etkileşim uyarısı.',
+          'same_ingredient': true,
+          'ingredient': 'Parasetamol',
+          'existing_product': 'Örnek Ürün B',
+        },
+      );
 
-        await sayfayiAc(
-          tester,
-          service: MedicationService(
-            source: kaynak,
-            patientId: 'h-1',
-          ),
-          riskSource: riskKaynak,
-        );
+      await sayfayiAc(
+        tester,
+        service: MedicationService(source: kaynak, patientId: 'h-1'),
+        riskSource: riskKaynak,
+      );
 
-        await riskKontrolunuBaslat(tester);
+      await riskKontrolunuBaslat(tester);
 
-        expect(
-          find.textContaining('Örnek etkileşim uyarısı'),
-          findsOneWidget,
-        );
-        expect(
-          find.textContaining('Aynı etken madde uyarısı'),
-          findsOneWidget,
-        );
-        expect(kaynak.eklemeSayisi, 0);
-      },
-    );
+      expect(find.textContaining('Örnek etkileşim uyarısı'), findsOneWidget);
+      expect(find.textContaining('Aynı etken madde uyarısı'), findsOneWidget);
+      expect(kaynak.eklemeSayisi, 0);
+    });
 
-    testWidgets(
-      'Kontrol tamamlanamazsa eczacı uyarısıyla eklenebilir',
-      (tester) async {
-        final kaynak = FakeAddSource();
+    testWidgets('Kontrol tamamlanamazsa eczacı uyarısıyla eklenebilir', (
+      tester,
+    ) async {
+      final kaynak = FakeAddSource();
 
-        final riskKaynak = FakeRiskSource(
-          response: {
-            'status': 'not_evaluated',
-            'reason': 'Etkileşim kuralı bulunamadı.',
-          },
-        );
+      final riskKaynak = FakeRiskSource(
+        response: {
+          'status': 'not_evaluated',
+          'reason': 'Etkileşim kuralı bulunamadı.',
+        },
+      );
 
-        await sayfayiAc(
-          tester,
-          service: MedicationService(
-            source: kaynak,
-            patientId: 'h-1',
-          ),
-          riskSource: riskKaynak,
-        );
+      await sayfayiAc(
+        tester,
+        service: MedicationService(source: kaynak, patientId: 'h-1'),
+        riskSource: riskKaynak,
+      );
 
-        await riskKontrolunuBaslat(tester);
+      await riskKontrolunuBaslat(tester);
 
-        expect(
-          find.textContaining('Kontrol tamamlanamadı'),
-          findsOneWidget,
-        );
-        expect(
-          find.textContaining('Eczacınıza danışın'),
-          findsOneWidget,
-        );
+      expect(find.textContaining('Kontrol tamamlanamadı'), findsOneWidget);
+      expect(find.textContaining('Eczacınıza danışın'), findsOneWidget);
 
-        expect(kaynak.eklemeSayisi, 0);
+      expect(kaynak.eklemeSayisi, 0);
 
-        await riskOnayla(tester);
+      await riskOnayla(tester);
 
-        expect(kaynak.eklemeSayisi, 1);
-      },
-    );
+      expect(kaynak.eklemeSayisi, 1);
+    });
 
-    testWidgets(
-      'Risk sorgusunda ağ hatası olursa uyarı gösterilir',
-      (tester) async {
-        final kaynak = FakeAddSource();
+    testWidgets('Risk sorgusunda ağ hatası olursa uyarı gösterilir', (
+      tester,
+    ) async {
+      final kaynak = FakeAddSource();
 
-        final riskKaynak = FakeRiskSource(
-          error: Exception(
-            'SocketException: Failed host lookup',
-          ),
-        );
+      final riskKaynak = FakeRiskSource(
+        error: Exception('SocketException: Failed host lookup'),
+      );
 
-        await sayfayiAc(
-          tester,
-          service: MedicationService(
-            source: kaynak,
-            patientId: 'h-1',
-          ),
-          riskSource: riskKaynak,
-        );
+      await sayfayiAc(
+        tester,
+        service: MedicationService(source: kaynak, patientId: 'h-1'),
+        riskSource: riskKaynak,
+      );
 
-        await riskKontrolunuBaslat(tester);
+      await riskKontrolunuBaslat(tester);
 
-        expect(
-          find.textContaining('Kontrol tamamlanamadı'),
-          findsOneWidget,
-        );
-        expect(
-          find.textContaining('Eczacınıza danışın'),
-          findsOneWidget,
-        );
+      expect(find.textContaining('Kontrol tamamlanamadı'), findsOneWidget);
+      expect(find.textContaining('Eczacınıza danışın'), findsOneWidget);
 
-        expect(kaynak.eklemeSayisi, 0);
+      expect(kaynak.eklemeSayisi, 0);
 
-        await riskOnayla(tester);
+      await riskOnayla(tester);
 
-        expect(kaynak.eklemeSayisi, 1);
-      },
-    );
+      expect(kaynak.eklemeSayisi, 1);
+    });
 
-    testWidgets(
-      'Kullanıcı risk onayından vazgeçerse kayıt yapılmaz',
-      (tester) async {
-        final kaynak = FakeAddSource();
+    testWidgets('Kullanıcı risk onayından vazgeçerse kayıt yapılmaz', (
+      tester,
+    ) async {
+      final kaynak = FakeAddSource();
 
-        await sayfayiAc(
-          tester,
-          service: MedicationService(
-            source: kaynak,
-            patientId: 'h-1',
-          ),
-        );
+      await sayfayiAc(
+        tester,
+        service: MedicationService(source: kaynak, patientId: 'h-1'),
+      );
 
-        await riskKontrolunuBaslat(tester);
+      await riskKontrolunuBaslat(tester);
 
-        final vazgec = find.descendant(
-          of: find.byType(AlertDialog),
-          matching: find.text('Vazgeç'),
-        );
+      final vazgec = find.descendant(
+        of: find.byType(AlertDialog),
+        matching: find.text('Vazgeç'),
+      );
 
-        await tester.tap(vazgec);
-        await tester.pumpAndSettle();
+      await tester.tap(vazgec);
+      await tester.pumpAndSettle();
 
-        expect(kaynak.eklenen, isNull);
-        expect(kaynak.eklemeSayisi, 0);
+      expect(kaynak.eklenen, isNull);
+      expect(kaynak.eklemeSayisi, 0);
 
-        expect(
-          find.byKey(const Key('add_medication_submit_button')),
-          findsOneWidget,
-        );
+      expect(
+        find.byKey(const Key('add_medication_submit_button')),
+        findsOneWidget,
+      );
 
-        expect(find.byType(AlertDialog), findsNothing);
-      },
-    );
+      expect(find.byType(AlertDialog), findsNothing);
+    });
 
-    testWidgets(
-      'Ürün risk sorgusunda bulunamazsa kayıt yapılmaz',
-      (tester) async {
-        final kaynak = FakeAddSource();
+    testWidgets('Ürün risk sorgusunda bulunamazsa kayıt yapılmaz', (
+      tester,
+    ) async {
+      final kaynak = FakeAddSource();
 
-        final riskKaynak = FakeRiskSource(
-          response: {
-            'status': 'product_not_found',
-          },
-        );
+      final riskKaynak = FakeRiskSource(
+        response: {'status': 'product_not_found'},
+      );
 
-        await sayfayiAc(
-          tester,
-          service: MedicationService(
-            source: kaynak,
-            patientId: 'h-1',
-          ),
-          riskSource: riskKaynak,
-        );
+      await sayfayiAc(
+        tester,
+        service: MedicationService(source: kaynak, patientId: 'h-1'),
+        riskSource: riskKaynak,
+      );
 
-        await riskKontrolunuBaslat(tester);
+      await riskKontrolunuBaslat(tester);
 
-        expect(
-          find.textContaining('Ürün katalogda bulunamadı'),
-          findsOneWidget,
-        );
-        expect(kaynak.eklemeSayisi, 0);
+      expect(find.textContaining('Ürün katalogda bulunamadı'), findsOneWidget);
+      expect(kaynak.eklemeSayisi, 0);
 
-        expect(
-          find.byKey(const Key('add_medication_risk_confirm')),
-          findsNothing,
-        );
-      },
-    );
+      expect(
+        find.byKey(const Key('add_medication_risk_confirm')),
+        findsNothing,
+      );
+    });
   });
 
   group('Tarama sonucu — ekleme düğmesi', () {
-    testWidgets(
-      'Ürün bulunduysa ve geri çağrı verildiyse düğme çıkar',
-      (tester) async {
-        var basildi = false;
+    testWidgets('Ürün bulunduysa ve geri çağrı verildiyse düğme çıkar', (
+      tester,
+    ) async {
+      var basildi = false;
 
-        await tester.pumpWidget(
-          MaterialApp(
-            home: Scaffold(
-              body: ScanResultSheet(
-                result: bulunduSonuc,
-                onAddToList: () => basildi = true,
-              ),
+      await tester.pumpWidget(
+        MaterialApp(
+          home: Scaffold(
+            body: ScanResultSheet(
+              result: bulunduSonuc,
+              onAddToList: () => basildi = true,
             ),
           ),
-        );
+        ),
+      );
 
-        await tester.pumpAndSettle();
+      await tester.pumpAndSettle();
 
-        final dugme = find.byKey(
-          const Key('scan_result_add_button'),
-        );
+      final dugme = find.byKey(const Key('scan_result_add_button'));
 
-        expect(dugme, findsOneWidget);
+      expect(dugme, findsOneWidget);
 
-        await tester.tap(dugme);
+      await tester.tap(dugme);
 
-        expect(basildi, isTrue);
-      },
-    );
+      expect(basildi, isTrue);
+    });
 
-    testWidgets(
-      'DEMO modunda (geri çağrı yok) düğme gösterilmez',
-      (tester) async {
-        await tester.pumpWidget(
-          const MaterialApp(
-            home: Scaffold(
-              body: ScanResultSheet(
-                result: bulunduSonuc,
+    testWidgets('DEMO modunda (geri çağrı yok) düğme gösterilmez', (
+      tester,
+    ) async {
+      await tester.pumpWidget(
+        const MaterialApp(
+          home: Scaffold(body: ScanResultSheet(result: bulunduSonuc)),
+        ),
+      );
+
+      await tester.pumpAndSettle();
+
+      expect(find.byKey(const Key('scan_result_add_button')), findsNothing);
+    });
+
+    testWidgets('Katalogda olmayan GTIN için düğme gösterilmez', (
+      tester,
+    ) async {
+      await tester.pumpWidget(
+        MaterialApp(
+          home: Scaffold(
+            body: ScanResultSheet(
+              result: const CatalogResult(
+                status: CatalogStatus.katalogdaYok,
+                gtin: '99990000000008',
               ),
+              onAddToList: () {},
             ),
           ),
-        );
+        ),
+      );
 
-        await tester.pumpAndSettle();
+      await tester.pumpAndSettle();
 
-        expect(
-          find.byKey(const Key('scan_result_add_button')),
-          findsNothing,
-        );
-      },
-    );
-
-    testWidgets(
-      'Katalogda olmayan GTIN için düğme gösterilmez',
-      (tester) async {
-        await tester.pumpWidget(
-          MaterialApp(
-            home: Scaffold(
-              body: ScanResultSheet(
-                result: const CatalogResult(
-                  status: CatalogStatus.katalogdaYok,
-                  gtin: '99990000000008',
-                ),
-                onAddToList: () {},
-              ),
-            ),
-          ),
-        );
-
-        await tester.pumpAndSettle();
-
-        expect(
-          find.byKey(const Key('scan_result_add_button')),
-          findsNothing,
-        );
-      },
-    );
+      expect(find.byKey(const Key('scan_result_add_button')), findsNothing);
+    });
   });
 }

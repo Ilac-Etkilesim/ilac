@@ -66,6 +66,8 @@ class FakeMedicationSource implements MedicationSource {
     required String doseLabel,
     required List<String> scheduledTimes,
     String? pharmacistNote,
+    DateTime? expiryDate,
+    String? lotNumber,
   }) async {
     insertCagrildi = true;
     topluInsertSayisi++;
@@ -85,6 +87,8 @@ class FakeMedicationSource implements MedicationSource {
           ),
           'dose_label': doseLabel,
           'pharmacist_note': pharmacistNote,
+          'expiry_date': expiryDate?.toIso8601String().split('T').first,
+          'lot_number': lotNumber,
         },
     ];
   }
@@ -96,10 +100,7 @@ class FakeMedicationSource implements MedicationSource {
   }
 
   @override
-  Future<bool> setScheduledTime(
-    String id,
-    String scheduledTime,
-  ) async {
+  Future<bool> setScheduledTime(String id, String scheduledTime) async {
     saatiDegisenIlac = id;
     yeniSaat = scheduledTime;
 
@@ -145,16 +146,66 @@ Map<String, dynamic> satir({
     'product_ingredients': [
       for (final e in etkenler)
         {
-          'ingredients': {
-            'display_name': null,
-            'normalized_name': e,
-          },
+          'ingredients': {'display_name': null, 'normalized_name': e},
         },
     ],
   },
 };
 
 void main() {
+  test('Tek dozda SKT ve lot bilgileri kaydedilir', () async {
+    final fake = FakeMedicationSource();
+    final service = MedicationService(source: fake, patientId: 'hasta-1');
+
+    final r = await service.addMedication(
+      productGtin: '99990000000008',
+      doseLabel: '1 tablet',
+      scheduledTime: '08:00',
+      expiryDate: DateTime(2027, 6, 30),
+      lotNumber: 'LOT12345',
+    );
+
+    expect(r.basarili, isTrue);
+    expect(fake.topluInsertSayisi, 1);
+    expect(fake.eklenenSaatler, ['08:00']);
+    expect(r.medication?.expiryDate, DateTime(2027, 6, 30));
+    expect(r.medication?.lotNumber, 'LOT12345');
+  });
+
+  test('Coklu dozda SKT ve lot bilgileri aktarilir', () async {
+    final fake = FakeMedicationSource();
+    final service = MedicationService(source: fake, patientId: 'hasta-1');
+
+    final r = await service.addMedication(
+      productGtin: '99990000000008',
+      doseLabel: '1 tablet',
+      scheduledTimes: ['08:00', '14:00', '20:00'],
+      expiryDate: DateTime(2027, 12, 31),
+      lotNumber: 'PARTI456',
+    );
+
+    expect(r.basarili, isTrue);
+    expect(fake.topluInsertSayisi, 1);
+    expect(fake.eklenenSaatler, ['08:00', '14:00', '20:00']);
+    expect(r.medication?.expiryDate, DateTime(2027, 12, 31));
+    expect(r.medication?.lotNumber, 'PARTI456');
+  });
+  test('SKT ve lot bilgileri modelde doğru okunur', () {
+    final row = satir()
+      ..addAll({'expiry_date': '2027-06-30', 'lot_number': 'LOT12345'});
+
+    final medication = PatientMedication.fromJson(row);
+
+    expect(medication.expiryDate, DateTime(2027, 6, 30));
+    expect(medication.lotNumber, 'LOT12345');
+  });
+
+  test('Eski kayıtlarda SKT ve lot boş olabilir', () {
+    final medication = PatientMedication.fromJson(satir());
+
+    expect(medication.expiryDate, isNull);
+    expect(medication.lotNumber, isNull);
+  });
   oturumKapisiTestleri();
 
   group('PatientMedication modeli', () {
@@ -169,9 +220,7 @@ void main() {
     });
 
     test('saat HH:mm biçimine kırpılır ve ayrıştırılır', () {
-      final m = PatientMedication.fromJson(
-        satir(saat: '08:30:00'),
-      );
+      final m = PatientMedication.fromJson(satir(saat: '08:30:00'));
 
       expect(m.scheduledTime, '08:30');
       expect(m.timeOfDay?.hour, 8);
@@ -179,9 +228,7 @@ void main() {
     });
 
     test('bozuk saat null döner — yanlış saate hatırlatma kurulmaz', () {
-      final m = PatientMedication.fromJson(
-        satir(saat: 'abc'),
-      );
+      final m = PatientMedication.fromJson(satir(saat: 'abc'));
 
       expect(m.timeOfDay, isNull);
     });
@@ -225,36 +272,24 @@ void main() {
         'f47ac10b-58cc-4372-a567-0e02b2c3d479',
         'zzzz-9999',
       ]) {
-        final m = PatientMedication.fromJson(
-          satir(id: id),
-        );
+        final m = PatientMedication.fromJson(satir(id: id));
 
-        expect(
-          m.reminderId,
-          inInclusiveRange(0, 0x3FFFFFFF),
-        );
+        expect(m.reminderId, inInclusiveRange(0, 0x3FFFFFFF));
       }
     });
 
     test('etken madde yoksa boş liste döner (yok değil, kayıtlı değil)', () {
-      final m = PatientMedication.fromJson(
-        satir(etkenler: []),
-      );
+      final m = PatientMedication.fromJson(satir(etkenler: []));
 
       expect(m.ingredients, isEmpty);
     });
 
     test('eczacı notu modelde doğru ayrıştırılır', () {
       final m = PatientMedication.fromJson(
-        satir(
-          eczaciNotu: 'Eczacınıza danışınız.',
-        ),
+        satir(eczaciNotu: 'Eczacınıza danışınız.'),
       );
 
-      expect(
-        m.pharmacistNote,
-        'Eczacınıza danışınız.',
-      );
+      expect(m.pharmacistNote, 'Eczacınıza danışınız.');
     });
 
     test('eczacı notu yoksa null döner', () {
@@ -293,9 +328,7 @@ void main() {
     test('ağ hatası sunucuHatasi döner, boş liste gibi davranmaz', () async {
       final service = MedicationService(
         source: FakeMedicationSource(
-          listError: Exception(
-            'SocketException: Failed host lookup',
-          ),
+          listError: Exception('SocketException: Failed host lookup'),
         ),
       );
 
@@ -308,9 +341,7 @@ void main() {
 
     test('yetki hatası oturumGerekli döner', () async {
       final service = MedicationService(
-        source: FakeMedicationSource(
-          listError: Exception('permission denied'),
-        ),
+        source: FakeMedicationSource(listError: Exception('permission denied')),
       );
 
       final r = await service.listMedications();
@@ -323,10 +354,7 @@ void main() {
 
       final r = await service.listMedications();
 
-      expect(
-        r.status,
-        MedicationOpStatus.yapilandirilmamis,
-      );
+      expect(r.status, MedicationOpStatus.yapilandirilmamis);
 
       expect(r.message, contains('DEMO'));
     });
@@ -334,14 +362,9 @@ void main() {
 
   group('MedicationService — ekleme', () {
     test('aynı ürün ve saat tekrar eklenmez', () async {
-      final fake = FakeMedicationSource(
-        rows: [satir()],
-      );
+      final fake = FakeMedicationSource(rows: [satir()]);
 
-      final service = MedicationService(
-        source: fake,
-        patientId: 'hasta-1',
-      );
+      final service = MedicationService(source: fake, patientId: 'hasta-1');
 
       final r = await service.addMedication(
         productGtin: '99990000000008',
@@ -357,16 +380,10 @@ void main() {
     test('aynı ürün farklı saatte eklenebilir', () async {
       final fake = FakeMedicationSource(
         rows: [satir()],
-        insertResult: satir(
-          id: 'a2',
-          saat: '14:00:00',
-        ),
+        insertResult: satir(id: 'a2', saat: '14:00:00'),
       );
 
-      final service = MedicationService(
-        source: fake,
-        patientId: 'hasta-1',
-      );
+      final service = MedicationService(source: fake, patientId: 'hasta-1');
 
       final r = await service.addMedication(
         productGtin: '99990000000008',
@@ -386,10 +403,7 @@ void main() {
         insertResult: satir(id: 'a2'),
       );
 
-      final service = MedicationService(
-        source: fake,
-        patientId: 'hasta-1',
-      );
+      final service = MedicationService(source: fake, patientId: 'hasta-1');
 
       final r = await service.addMedication(
         productGtin: '99990000000008',
@@ -404,13 +418,9 @@ void main() {
     test('üç doz saati tek toplu istekte gönderilir', () async {
       final fake = FakeMedicationSource();
 
-      final service = MedicationService(
-        source: fake,
-        patientId: 'hasta-1',
-      );
+      final service = MedicationService(source: fake, patientId: 'hasta-1');
 
-      final onceki =
-          MedicationService.medicationsChanged.value;
+      final onceki = MedicationService.medicationsChanged.value;
 
       final r = await service.addMedication(
         productGtin: '99990000000008',
@@ -422,24 +432,15 @@ void main() {
       expect(fake.topluInsertSayisi, 1);
       expect(fake.tekliInsertSayisi, 0);
 
-      expect(
-        fake.eklenenSaatler,
-        ['08:00', '14:00', '20:00'],
-      );
+      expect(fake.eklenenSaatler, ['08:00', '14:00', '20:00']);
 
-      expect(
-        MedicationService.medicationsChanged.value,
-        onceki + 1,
-      );
+      expect(MedicationService.medicationsChanged.value, onceki + 1);
     });
 
     test('eczacı notu kaydedilir ve modelde okunur', () async {
       final fake = FakeMedicationSource();
 
-      final service = MedicationService(
-        source: fake,
-        patientId: 'hasta-1',
-      );
+      final service = MedicationService(source: fake, patientId: 'hasta-1');
 
       const note =
           'Risk değerlendirmesi tamamlanamadı. '
@@ -461,10 +462,7 @@ void main() {
     test('tek doz ve eczacı notu birlikte kaydedilir', () async {
       final fake = FakeMedicationSource();
 
-      final service = MedicationService(
-        source: fake,
-        patientId: 'hasta-1',
-      );
+      final service = MedicationService(source: fake, patientId: 'hasta-1');
 
       final r = await service.addMedication(
         productGtin: '99990000000008',
@@ -477,21 +475,13 @@ void main() {
       expect(fake.topluInsertSayisi, 1);
       expect(fake.eklenenSaatler, ['08:00']);
 
-      expect(
-        r.medication?.pharmacistNote,
-        'Eczacınıza danışınız.',
-      );
+      expect(r.medication?.pharmacistNote, 'Eczacınıza danışınız.');
     });
 
     test('seçilen saatlerden biri kayıtlıysa hiç eklenmez', () async {
-      final fake = FakeMedicationSource(
-        rows: [satir()],
-      );
+      final fake = FakeMedicationSource(rows: [satir()]);
 
-      final service = MedicationService(
-        source: fake,
-        patientId: 'hasta-1',
-      );
+      final service = MedicationService(source: fake, patientId: 'hasta-1');
 
       final r = await service.addMedication(
         productGtin: '99990000000008',
@@ -507,10 +497,7 @@ void main() {
     test('aynı saat iki kez seçilemez', () async {
       final fake = FakeMedicationSource();
 
-      final service = MedicationService(
-        source: fake,
-        patientId: 'hasta-1',
-      );
+      final service = MedicationService(source: fake, patientId: 'hasta-1');
 
       final r = await service.addMedication(
         productGtin: '99990000000008',
@@ -525,10 +512,7 @@ void main() {
     test('geçersiz saatler reddedilir', () async {
       final fake = FakeMedicationSource();
 
-      final service = MedicationService(
-        source: fake,
-        patientId: 'hasta-1',
-      );
+      final service = MedicationService(source: fake, patientId: 'hasta-1');
 
       final r = await service.addMedication(
         productGtin: '99990000000008',
@@ -543,20 +527,12 @@ void main() {
     test('üçten fazla doz saati reddedilir', () async {
       final fake = FakeMedicationSource();
 
-      final service = MedicationService(
-        source: fake,
-        patientId: 'hasta-1',
-      );
+      final service = MedicationService(source: fake, patientId: 'hasta-1');
 
       final r = await service.addMedication(
         productGtin: '99990000000008',
         doseLabel: '1 tablet',
-        scheduledTimes: [
-          '08:00',
-          '12:00',
-          '16:00',
-          '20:00',
-        ],
+        scheduledTimes: ['08:00', '12:00', '16:00', '20:00'],
       );
 
       expect(r.basarili, isFalse);
@@ -566,10 +542,7 @@ void main() {
     test('boş saat listesi reddedilir', () async {
       final fake = FakeMedicationSource();
 
-      final service = MedicationService(
-        source: fake,
-        patientId: 'hasta-1',
-      );
+      final service = MedicationService(source: fake, patientId: 'hasta-1');
 
       final r = await service.addMedication(
         productGtin: '99990000000008',
@@ -584,10 +557,7 @@ void main() {
     test('tekli ve çoklu saat parametreleri birlikte kullanılamaz', () async {
       final fake = FakeMedicationSource();
 
-      final service = MedicationService(
-        source: fake,
-        patientId: 'hasta-1',
-      );
+      final service = MedicationService(source: fake, patientId: 'hasta-1');
 
       final r = await service.addMedication(
         productGtin: '99990000000008',
@@ -603,10 +573,7 @@ void main() {
     test('500 karakterlik eczacı notu kabul edilir', () async {
       final fake = FakeMedicationSource();
 
-      final service = MedicationService(
-        source: fake,
-        patientId: 'hasta-1',
-      );
+      final service = MedicationService(source: fake, patientId: 'hasta-1');
 
       final note = List.filled(500, 'a').join();
 
@@ -624,10 +591,7 @@ void main() {
     test('500 karakteri aşan eczacı notu reddedilir', () async {
       final fake = FakeMedicationSource();
 
-      final service = MedicationService(
-        source: fake,
-        patientId: 'hasta-1',
-      );
+      final service = MedicationService(source: fake, patientId: 'hasta-1');
 
       final r = await service.addMedication(
         productGtin: '99990000000008',
@@ -646,10 +610,7 @@ void main() {
         listError: Exception('SocketException'),
       );
 
-      final service = MedicationService(
-        source: fake,
-        patientId: 'hasta-1',
-      );
+      final service = MedicationService(source: fake, patientId: 'hasta-1');
 
       final r = await service.addMedication(
         productGtin: '99990000000008',
@@ -666,13 +627,9 @@ void main() {
         insertError: Exception('SocketException'),
       );
 
-      final service = MedicationService(
-        source: fake,
-        patientId: 'hasta-1',
-      );
+      final service = MedicationService(source: fake, patientId: 'hasta-1');
 
-      final onceki =
-          MedicationService.medicationsChanged.value;
+      final onceki = MedicationService.medicationsChanged.value;
 
       final r = await service.addMedication(
         productGtin: '99990000000008',
@@ -686,10 +643,7 @@ void main() {
       expect(fake.tekliInsertSayisi, 0);
       expect(r.message, contains('tamamlanmadı'));
 
-      expect(
-        MedicationService.medicationsChanged.value,
-        onceki,
-      );
+      expect(MedicationService.medicationsChanged.value, onceki);
     });
 
     test('yapılandırma yoksa "eklendi" denmez', () async {
@@ -720,9 +674,7 @@ void main() {
 
     test('hata durumunda başarılı denmez', () async {
       final service = MedicationService(
-        source: FakeMedicationSource(
-          setActiveError: Exception('timeout'),
-        ),
+        source: FakeMedicationSource(setActiveError: Exception('timeout')),
       );
 
       final r = await service.setActive('a1', false);
@@ -738,10 +690,7 @@ void main() {
 
       final service = MedicationService(source: fake);
 
-      final r = await service.setScheduledTime(
-        'a1',
-        '14:30',
-      );
+      final r = await service.setScheduledTime('a1', '14:30');
 
       expect(r.basarili, isTrue);
       expect(fake.saatiDegisenIlac, 'a1');
@@ -753,36 +702,24 @@ void main() {
 
       final service = MedicationService(source: fake);
 
-      final r = await service.setScheduledTime(
-        'a1',
-        '25:70',
-      );
+      final r = await service.setScheduledTime('a1', '25:70');
 
       expect(r.basarili, isFalse);
       expect(fake.saatiDegisenIlac, isNull);
     });
 
     test('kayıt güncellenmezse başarılı denmez', () async {
-      final fake = FakeMedicationSource(
-        setScheduledTimeResult: false,
-      );
+      final fake = FakeMedicationSource(setScheduledTimeResult: false);
 
       final service = MedicationService(source: fake);
 
-      final onceki =
-          MedicationService.medicationsChanged.value;
+      final onceki = MedicationService.medicationsChanged.value;
 
-      final r = await service.setScheduledTime(
-        'a1',
-        '15:00',
-      );
+      final r = await service.setScheduledTime('a1', '15:00');
 
       expect(r.basarili, isFalse);
 
-      expect(
-        MedicationService.medicationsChanged.value,
-        onceki,
-      );
+      expect(MedicationService.medicationsChanged.value, onceki);
     });
 
     test('ağ hatasında başarılı denmez', () async {
@@ -792,21 +729,14 @@ void main() {
 
       final service = MedicationService(source: fake);
 
-      final onceki =
-          MedicationService.medicationsChanged.value;
+      final onceki = MedicationService.medicationsChanged.value;
 
-      final r = await service.setScheduledTime(
-        'a1',
-        '16:00',
-      );
+      final r = await service.setScheduledTime('a1', '16:00');
 
       expect(r.basarili, isFalse);
       expect(r.status, MedicationOpStatus.sunucuHatasi);
 
-      expect(
-        MedicationService.medicationsChanged.value,
-        onceki,
-      );
+      expect(MedicationService.medicationsChanged.value, onceki);
     });
 
     test('başarılı değişiklik bildirimi tetikler', () async {
@@ -814,20 +744,13 @@ void main() {
 
       final service = MedicationService(source: fake);
 
-      final onceki =
-          MedicationService.medicationsChanged.value;
+      final onceki = MedicationService.medicationsChanged.value;
 
-      final r = await service.setScheduledTime(
-        'a1',
-        '18:30',
-      );
+      final r = await service.setScheduledTime('a1', '18:30');
 
       expect(r.basarili, isTrue);
 
-      expect(
-        MedicationService.medicationsChanged.value,
-        onceki + 1,
-      );
+      expect(MedicationService.medicationsChanged.value, onceki + 1);
     });
   });
 
@@ -856,10 +779,7 @@ void main() {
 
         final r = await service.confirmDose('a1');
 
-        expect(
-          r.status,
-          MedicationOpStatus.sunucuHazirDegil,
-        );
+        expect(r.status, MedicationOpStatus.sunucuHazirDegil);
 
         expect(r.basarili, isFalse);
         expect(r.message, contains('onaylanmadı'));
@@ -883,18 +803,12 @@ void main() {
   group('MedicationService — tıbbi/veri dili', () {
     test('hiçbir hata metni işlemi başarılı göstermez', () {
       final mesajlar = [
-        MedicationService.mapMedicationError(
-          Exception('SocketException'),
-        ),
-        MedicationService.mapMedicationError(
-          Exception('permission denied'),
-        ),
+        MedicationService.mapMedicationError(Exception('SocketException')),
+        MedicationService.mapMedicationError(Exception('permission denied')),
         MedicationService.mapMedicationError(
           Exception('foreign key violation'),
         ),
-        MedicationService.mapMedicationError(
-          Exception('bilinmeyen'),
-        ),
+        MedicationService.mapMedicationError(Exception('bilinmeyen')),
       ];
 
       for (final m in mesajlar) {
@@ -923,25 +837,16 @@ void oturumKapisiTestleri() {
       expect(MedicationService.hasSession, isFalse);
     });
 
-    test(
-      'Kaynak yokken listMedications yapilandirilmamis döner ve '
-      'sunucuya gidilmez',
-      () async {
-        const service = MedicationService();
+    test('Kaynak yokken listMedications yapilandirilmamis döner ve '
+        'sunucuya gidilmez', () async {
+      const service = MedicationService();
 
-        final sonuc = await service.listMedications();
+      final sonuc = await service.listMedications();
 
-        expect(
-          sonuc.status,
-          MedicationOpStatus.yapilandirilmamis,
-        );
+      expect(sonuc.status, MedicationOpStatus.yapilandirilmamis);
 
-        expect(
-          sonuc.message,
-          contains('yapılandırılmadı'),
-        );
-      },
-    );
+      expect(sonuc.message, contains('yapılandırılmadı'));
+    });
 
     test('Kaynak yokken confirmDose "onaylandı" demez', () async {
       const service = MedicationService();
